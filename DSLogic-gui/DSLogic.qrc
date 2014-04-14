@@ -27,5 +27,7 @@
         <file>icons/start.png</file>
         <file>icons/dsl_logo.png</file>
         <file>icons/logo.png</file>
+        <file>icons/checkbox.png</file>
+        <file>icons/radiobutton.png</file>
     </qresource>
 </RCC>
