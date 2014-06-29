@@ -54,7 +54,6 @@ public:
 
 signals:
     void device_selected();
-
     void device_updated();
 
 private slots:
