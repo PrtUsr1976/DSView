@@ -56,6 +56,8 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QtConcurrent/QtConcurrent>
 
 #include <boost/foreach.hpp>
@@ -96,8 +98,12 @@ SigSession::SigSession(DeviceManager &device_manager) :
 	register_hotplug_callback();
     _view_timer.stop();
     _view_timer.setSingleShot(true);
+    _refresh_timer.stop();
+    _refresh_timer.setSingleShot(true);
+    _data_lock = false;
     connect(this, SIGNAL(start_timer(int)), &_view_timer, SLOT(start(int)));
     connect(&_view_timer, SIGNAL(timeout()), this, SLOT(refresh()));
+    connect(&_refresh_timer, SIGNAL(timeout()), this, SLOT(data_unlock()));
 }
 
 SigSession::~SigSession()
@@ -151,7 +157,6 @@ void SigSession::set_device(boost::shared_ptr<device::DevInst> dev_inst) throw(Q
         device_setted();
     }
 }
-
 
 void SigSession::set_file(const string &name) throw(QString)
 {
@@ -600,7 +605,7 @@ void SigSession::add_group()
 
     std::vector< boost::shared_ptr<view::Signal> >::iterator i = _signals.begin();
     while (i != _signals.end()) {
-        if ((*i)->get_type() == view::Trace::DS_LOGIC && (*i)->selected())
+        if ((*i)->get_type() == SR_CHANNEL_LOGIC && (*i)->selected())
             probe_index_list.push_back((*i)->get_index());
         i++;
     }
@@ -813,7 +818,7 @@ void SigSession::reload()
     signals_changed();
 }
 
-void SigSession::refresh()
+void SigSession::refresh(int holdtime)
 {
     if (_logic_data) {
         _logic_data->clear();
@@ -828,6 +833,18 @@ void SigSession::refresh()
         _cur_analog_snapshot.reset();
     }
     data_updated();
+    _data_lock = true;
+    _refresh_timer.start(holdtime);
+}
+
+void SigSession::data_unlock()
+{
+    _data_lock = false;
+}
+
+bool SigSession::get_data_lock()
+{
+    return _data_lock;
 }
 
 void SigSession::feed_in_meta(const sr_dev_inst *sdi,
@@ -851,7 +868,22 @@ void SigSession::feed_in_meta(const sr_dev_inst *sdi,
 
 void SigSession::feed_in_trigger(const ds_trigger_pos &trigger_pos)
 {
-    receive_trigger(trigger_pos.real_pos);
+    if (_dev_inst->dev_inst()->mode != DSO) {
+        receive_trigger(trigger_pos.real_pos);
+    } else {
+        int probe_count = 0;
+        int probe_en_count = 0;
+        for (const GSList *l = _dev_inst->dev_inst()->channels;
+            l; l = l->next) {
+            const sr_channel *const probe = (const sr_channel *)l->data;
+            if (probe->type == SR_CHANNEL_DSO) {
+                probe_count++;
+                if (probe->enabled)
+                    probe_en_count++;
+            }
+        }
+        receive_trigger(trigger_pos.real_pos * probe_count / probe_en_count);
+    }
 }
 
 void SigSession::feed_in_logic(const sr_datafeed_logic &logic)
@@ -910,6 +942,15 @@ void SigSession::feed_in_dso(const sr_datafeed_dso &dso)
 
     if (!_cur_dso_snapshot)
     {
+        // reset scale of dso signal
+        BOOST_FOREACH(const boost::shared_ptr<view::Signal> s, _signals)
+        {
+            assert(s);
+            boost::shared_ptr<view::DsoSignal> dsoSig;
+            if (dsoSig = dynamic_pointer_cast<view::DsoSignal>(s))
+                dsoSig->set_scale(dsoSig->get_view_rect().height() / 256.0f);
+        }
+
         // Create a new data snapshot
         _cur_dso_snapshot = boost::shared_ptr<data::DsoSnapshot>(
                     new data::DsoSnapshot(dso, _dev_inst->get_sample_limit(), get_ch_num(SR_CHANNEL_DSO), _instant));
@@ -929,8 +970,8 @@ void SigSession::feed_in_dso(const sr_datafeed_dso &dso)
 
     receive_data(dso.num_samples);
     data_updated();
-    if (!_instant)
-        start_timer(ViewTime);
+    //if (!_instant)
+    //    start_timer(ViewTime);
 }
 
 void SigSession::feed_in_analog(const sr_datafeed_analog &analog)
@@ -970,6 +1011,9 @@ void SigSession::data_feed_in(const struct sr_dev_inst *sdi,
 {
 	assert(sdi);
 	assert(packet);
+
+    if (_data_lock)
+        return;
 
 	switch (packet->type) {
 	case SR_DF_HEADER:

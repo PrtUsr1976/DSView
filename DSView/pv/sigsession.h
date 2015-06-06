@@ -45,6 +45,7 @@
 #include <QVariant>
 #include <QTimer>
 #include <QtConcurrent/QtConcurrent>
+#include <QJsonObject>
 
 #include <libsigrok4DSL/libsigrok.h>
 #include <libusb.h>
@@ -90,6 +91,7 @@ class SigSession : public QObject
 private:
     static constexpr float Oversampling = 2.0f;
     static const int ViewTime = 800;
+    static const int RefreshTime = 500;
 	bool saveFileThreadRunning = false;
 
 public:
@@ -175,6 +177,8 @@ public:
     
     bool get_instant();
 
+    bool get_data_lock();
+
 private:
 	void set_capture_state(capture_state state);
 
@@ -257,6 +261,8 @@ private:
     bool _adv_trigger;
 
     QTimer _view_timer;
+    QTimer _refresh_timer;
+    bool _data_lock;
 
 signals:
 	void capture_state_changed(int state);
@@ -293,10 +299,11 @@ signals:
 
 public slots:
     void reload();
-    void refresh();
+    void refresh(int holdtime);
 
 private slots:
     void cancelSaveFile();
+    void data_unlock();
 
 private:
 	// TODO: This should not be necessary. Multiple concurrent

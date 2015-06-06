@@ -34,10 +34,12 @@
 #include <QSpinBox>
 #include <QGroupBox>
 #include <QTableWidget>
+#include <QJsonObject>
 
 #include <QVector>
 #include <QVBoxLayout>
 #include <QHBoxLayout>
+#include <QScrollArea>
 
 #include <vector>
 
@@ -49,7 +51,7 @@ class SigSession;
 
 namespace dock {
 
-class TriggerDock : public QWidget
+class TriggerDock : public QScrollArea
 {
     Q_OBJECT
 
@@ -63,9 +65,12 @@ public:
 
     void init();
 
+    QJsonObject get_session();
+    void set_session(QJsonObject ses);
+
 signals:
 
-private slots:
+public slots:
     void simple_trigger();
     void adv_trigger();
     void trigger_stages_changed(int index);
@@ -85,6 +90,8 @@ private:
 
 private:
     SigSession &_session;
+
+    QWidget *_widget;
 
     QRadioButton *simple_radioButton;
     QRadioButton *adv_radioButton;

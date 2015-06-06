@@ -80,6 +80,17 @@ static const int32_t hwoptions[] = {
     SR_CONF_OPERATION_MODE,
 };
 
+static const int32_t sessions[] = {
+    SR_CONF_SAMPLERATE,
+    SR_CONF_LIMIT_SAMPLES,
+    SR_CONF_OPERATION_MODE,
+    SR_CONF_TIMEBASE,
+    SR_CONF_TRIGGER_SLOPE,
+    SR_CONF_TRIGGER_SOURCE,
+    SR_CONF_HORIZ_TRIGGERPOS,
+    SR_CONF_TRIGGER_HOLDOFF,
+};
+
 static const char *probe_names[] = {
 	"0",  "1",  "2",  "3",  "4",  "5",  "6",  "7",
 	"8",  "9", "10", "11", "12", "13", "14", "15",
@@ -574,7 +585,9 @@ static struct DSL_context *DSCope_dev_new(void)
     devc->timebase = 10000;
     devc->trigger_slope = DSO_TRIGGER_RISING;
     devc->trigger_source = DSO_TRIGGER_AUTO;
+    devc->trigger_holdoff = 0;
     devc->trigger_hpos = 0x0;
+    devc->trigger_hrate = 0;
     devc->zero = FALSE;
 
 	return devc;
@@ -891,6 +904,10 @@ static uint64_t dso_cmd_gen(struct sr_dev_inst *sdi, struct sr_channel* ch, int 
     case SR_CONF_ZERO_OVER:
         cmd += 0x50;
         break;
+    case SR_CONF_TRIGGER_HOLDOFF:
+        cmd += 0x58;
+        cmd += ((uint64_t)devc->trigger_holdoff << 8);
+        break;
     case SR_CONF_DSO_SYNC:
         cmd = 0xa5a5a500;
         break;
@@ -1007,6 +1024,11 @@ static int dev_open(struct sr_dev_inst *sdi)
         ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, NULL, SR_CONF_HORIZ_TRIGGERPOS));
         if (ret != SR_OK) {
             sr_err("Set Horiz Trigger Position command failed!");
+            return ret;
+        }
+        ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, NULL, SR_CONF_TRIGGER_HOLDOFF));
+        if (ret != SR_OK) {
+            sr_err("Set Trigger Holdoff Time command failed!");
             return ret;
         }
         ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, NULL, SR_CONF_TRIGGER_SLOPE));
@@ -1215,20 +1237,19 @@ static int config_get(int id, GVariant **data, const struct sr_dev_inst *sdi,
     case SR_CONF_TRIGGER_VALUE:
         if (!ch)
             return SR_ERR;
-        *data = g_variant_new_uint16(ch->trig_value);
+        *data = g_variant_new_byte(ch->trig_value);
         break;
     case SR_CONF_HORIZ_TRIGGERPOS:
         if (!sdi)
             return SR_ERR;
         devc = sdi->priv;
-        uint16_t channel_cnt = 0;
-        GSList *l;
-        for (l = sdi->channels; l; l = l->next) {
-            struct sr_channel *probe = (struct sr_channel *)l->data;
-            channel_cnt += probe->enabled;
-        }
-        uint16_t pos = devc->trigger_hpos * channel_cnt * 100 / devc->limit_samples;
-        *data = g_variant_new_uint16(pos);
+        *data = g_variant_new_byte(devc->trigger_hrate);
+        break;
+    case SR_CONF_TRIGGER_HOLDOFF:
+        if (!sdi)
+            return SR_ERR;
+        devc = sdi->priv;
+        *data = g_variant_new_uint64(devc->trigger_holdoff);
         break;
     case SR_CONF_ZERO:
         if (!sdi)
@@ -1409,6 +1430,14 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
 
         if (sdi->mode == DSO) {
             ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, ch, SR_CONF_EN_CH));
+            uint16_t channel_cnt = 0;
+            GSList *l;
+            for (l = sdi->channels; l; l = l->next) {
+                struct sr_channel *probe = (struct sr_channel *)l->data;
+                channel_cnt += probe->enabled;
+            }
+            if (channel_cnt != 0)
+                ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, 0, SR_CONF_SAMPLERATE));
         }
         if (ret == SR_OK)
             sr_dbg("%s: setting ENABLE of channel %d to %d",
@@ -1476,7 +1505,7 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
             sr_dbg("%s: setting DSO Trigger Source to %d failed",
                 __func__, devc->trigger_source);
     } else if (id == SR_CONF_TRIGGER_VALUE) {
-        ch->trig_value = g_variant_get_uint16(data);
+        ch->trig_value = g_variant_get_byte(data);
         if (sdi->mode == DSO) {
             ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, ch, SR_CONF_TRIGGER_VALUE));
         }
@@ -1493,7 +1522,8 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
             struct sr_channel *probe = (struct sr_channel *)l->data;
             channel_cnt += probe->enabled;
         }
-        devc->trigger_hpos = g_variant_get_uint16(data) * channel_cnt * devc->limit_samples / 200.0;
+        devc->trigger_hrate = g_variant_get_byte(data);
+        devc->trigger_hpos = devc->trigger_hrate * channel_cnt * devc->limit_samples / 200.0;
         if (sdi->mode == DSO) {
             ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, 1, SR_CONF_HORIZ_TRIGGERPOS));
         }
@@ -1503,6 +1533,17 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
         else
             sr_dbg("%s: setting DSO Horiz Trigger Position to %d failed",
                 __func__, devc->trigger_hpos);
+    } else if (id == SR_CONF_TRIGGER_HOLDOFF) {
+        devc->trigger_holdoff = g_variant_get_uint64(data);
+        if (sdi->mode == DSO) {
+            ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, NULL, SR_CONF_TRIGGER_HOLDOFF));
+        }
+        if (ret == SR_OK)
+            sr_dbg("%s: setting Trigger Holdoff Time to %d",
+                __func__, devc->trigger_holdoff);
+        else
+            sr_dbg("%s: setting Trigger Holdoff Time to %d failed",
+                __func__, devc->trigger_holdoff);
     } else if (id == SR_CONF_ZERO) {
         devc->zero = g_variant_get_boolean(data);
     } else if (id == SR_CONF_ZERO_SET) {
@@ -1566,6 +1607,10 @@ static int config_list(int key, GVariant **data, const struct sr_dev_inst *sdi,
 //				hwcaps, ARRAY_SIZE(hwcaps), sizeof(int32_t));
         *data = g_variant_new_from_data(G_VARIANT_TYPE("ai"),
                 hwoptions, ARRAY_SIZE(hwoptions)*sizeof(int32_t), TRUE, NULL, NULL);
+        break;
+    case SR_CONF_DEVICE_SESSIONS:
+        *data = g_variant_new_from_data(G_VARIANT_TYPE("ai"),
+                sessions, ARRAY_SIZE(sessions)*sizeof(int32_t), TRUE, NULL, NULL);
         break;
     case SR_CONF_SAMPLERATE:
 		g_variant_builder_init(&gvb, G_VARIANT_TYPE("a{sv}"));
@@ -2049,7 +2094,11 @@ static int dev_transfer_start(const struct sr_dev_inst *sdi)
 //    num_transfers = get_number_of_transfers(devc);
 //    size = get_buffer_size(devc);
     timeout = 500;
+    #ifndef _WIN32
+    num_transfers = 1;
+    #else
     num_transfers = buffer_cnt;
+    #endif
     uint16_t channel_en_cnt = 0;
     uint16_t channel_cnt = 0;
     GSList *l;
