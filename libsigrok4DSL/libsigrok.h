@@ -590,6 +590,7 @@ struct sr_config_info {
 	int datatype;
 	char *id;
 	char *name;
+    char *label;
 	char *description;
 };
 
@@ -772,6 +773,9 @@ enum {
 
     /** Channel enable for dso channel. */
     SR_CONF_EN_CH,
+
+    /** Data lock */
+    SR_CONF_DATALOCK,
 
     /** probe factor for dso channel. */
     SR_CONF_FACTOR,
@@ -966,7 +970,7 @@ struct sr_dev_driver {
 	int (*cleanup) (void);
 	GSList *(*scan) (GSList *options);
 	GSList *(*dev_list) (void);
-    GSList *(*dev_mode_list) (void);
+    GSList *(*dev_mode_list) (const struct sr_dev_inst *sdi);
     int (*dev_clear) (void);
 
     int (*config_get) (int id, GVariant **data,
