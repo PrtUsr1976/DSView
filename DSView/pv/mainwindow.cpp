@@ -192,6 +192,8 @@ void MainWindow::setup_ui()
         SLOT(instant_stop()));
     connect(_sampling_bar, SIGNAL(update_scale()), _view,
         SLOT(update_scale()), Qt::DirectConnection);
+    connect(_sampling_bar, SIGNAL(sample_count_changed()), _trigger_widget,
+        SLOT(device_change()));
     connect(_dso_trigger_widget, SIGNAL(set_trig_pos(quint64)), _view,
         SLOT(set_trig_pos(quint64)));
 
@@ -484,6 +486,25 @@ void MainWindow::capture_state_changed(int state)
         _sampling_bar->enable_toggle(state != SigSession::Running);
         _trig_bar->enable_toggle(state != SigSession::Running);
         _measure_dock->widget()->setEnabled(state != SigSession::Running);
+        if (_session.get_device()->dev_inst()->mode == LOGIC &&
+            state == SigSession::Stopped) {
+            GVariant *gvar = _session.get_device()->get_config(NULL, NULL, SR_CONF_RLE);
+            if (gvar != NULL) {
+                bool rle = g_variant_get_boolean(gvar);
+                g_variant_unref(gvar);
+                if (rle) {
+                    gvar = _session.get_device()->get_config(NULL, NULL, SR_CONF_ACTUAL_SAMPLES);
+                    if (gvar != NULL) {
+                        uint64_t actual_samples = g_variant_get_uint64(gvar);
+                        g_variant_unref(gvar);
+                        if (actual_samples != _session.get_device()->get_sample_limit()) {
+                            show_session_error(tr("RLE Mode Warning"),
+                                               tr("Hardware buffer is full!\nActually received samples is less than setted sample depth!"));
+                        }
+                    }
+                }
+            }
+        }
 #ifdef TEST_MODE
         if (state == SigSession::Stopped) {
             test_timer.start(100);
@@ -662,10 +683,8 @@ bool MainWindow::load_session(QString name)
                 s->set_trig(obj["strigger"].toDouble());
                 boost::shared_ptr<view::DsoSignal> dsoSig;
                 if (dsoSig = dynamic_pointer_cast<view::DsoSignal>(s)) {
-                    dsoSig->update_hDial();
-                    //dsoSig->update_vDial();
+                    dsoSig->load_settings();
                     dsoSig->set_zeroRate(obj["zeroPos"].toDouble());
-                    dsoSig->set_enable(obj["enabled"].toBool());
                     dsoSig->set_trigRate(obj["trigValue"].toDouble());
                 }
                 break;
