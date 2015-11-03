@@ -1300,6 +1300,11 @@ static int config_get(int id, GVariant **data, const struct sr_dev_inst *sdi,
             return SR_ERR;
         *data = g_variant_new_uint64(DSCOPE_MAX_DEPTH);
         break;
+    case SR_CONF_RLE_SAMPLELIMITS:
+        if (!sdi)
+            return SR_ERR;
+        *data = g_variant_new_uint64(DSCOPE_MAX_DEPTH);
+        break;
     default:
         return SR_ERR_NA;
 	}
@@ -1485,10 +1490,10 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
             ret = command_dso_ctrl(usb->devhdl, dso_cmd_gen(sdi, ch, SR_CONF_VPOS));
         }
         if (ret == SR_OK)
-            sr_dbg("%s: setting VPOS of channel %d to %d mv",
+            sr_dbg("%s: setting VPOS of channel %d to %lf mv",
                 __func__, ch->index, ch->vpos);
         else
-            sr_dbg("%s: setting VPOS of channel %d to %d mv failed",
+            sr_dbg("%s: setting VPOS of channel %d to %lf mv failed",
                 __func__, ch->index, ch->vpos);
     } else if (id == SR_CONF_TIMEBASE) {
         devc->timebase = g_variant_get_uint64(data);
@@ -1938,7 +1943,8 @@ static void receive_transfer(struct libusb_transfer *transfer)
                 mstatus.ch1_pcnt = *((const uint32_t*)cur_buf + mstatus_offset/2 + 14/2);
                 mstatus.vlen = *((const uint32_t*)cur_buf + mstatus_offset/2 + 16/2) & 0x7fffffff;
                 mstatus.stream_mode = *((const uint32_t*)cur_buf + mstatus_offset/2 + 16/2) & 0x80000000;
-                mstatus.sample_divider = *((const uint32_t*)cur_buf + mstatus_offset/2 + 18/2);
+                mstatus.sample_divider = *((const uint32_t*)cur_buf + mstatus_offset/2 + 18/2) & 0x7fffffff;
+                mstatus.sample_divider_tog = *((const uint32_t*)cur_buf + mstatus_offset/2 + 18/2) & 0x80000000;
                 mstatus.zeroing = (*((const uint16_t*)cur_buf + mstatus_offset + 128) & 0x8000) != 0;
                 mstatus.ch0_vpos_mid = *((const uint16_t*)cur_buf + mstatus_offset + 128) & 0x7fff;
                 mstatus.ch0_voff_mid = *((const uint16_t*)cur_buf + mstatus_offset + 129);
@@ -1972,8 +1978,10 @@ static void receive_transfer(struct libusb_transfer *transfer)
                 dso.mq = SR_MQ_VOLTAGE;
                 dso.unit = SR_UNIT_VOLT;
                 dso.mqflags = SR_MQFLAG_AC;
+                dso.samplerate_tog = mstatus.sample_divider_tog;
                 dso.data = cur_buf + trigger_offset_bytes;
             } else {
+                packet.type = SR_DF_ABANDON;
                 mstatus_valid = FALSE;
             }
         } else {
@@ -2028,7 +2036,8 @@ static void receive_transfer(struct libusb_transfer *transfer)
             }
 
             /* send data to session bus */
-            sr_session_send(devc->cb_data, &packet);
+            if (packet.type != SR_DF_ABANDON)
+                sr_session_send(devc->cb_data, &packet);
         }
 
         devc->num_samples += cur_sample_count;

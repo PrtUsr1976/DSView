@@ -226,6 +226,7 @@ void View::zoom(double steps, int offset)
                 }
             }
         }
+
         _offset = cursor_offset - _scale * offset;
         _offset = max(min(_offset, get_max_offset()), get_min_offset());
 
@@ -505,6 +506,7 @@ void View::signals_changed()
         next_v_offset += traceHeight + 2 * SignalMargin;
 	}
 
+    _viewport->clear_measure();
     header_updated();
     normalize_layout();
 }

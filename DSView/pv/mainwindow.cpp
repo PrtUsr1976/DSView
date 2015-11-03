@@ -319,8 +319,7 @@ void MainWindow::update_device_list()
             errorMessage, infoMessage));
     }
 
-    if (strcmp(selected_device->dev_inst()->driver->name, "demo") != 0 &&
-        strcmp(selected_device->dev_inst()->driver->name, "virtual-session") != 0) {
+    if (strncmp(selected_device->dev_inst()->driver->name, "virtual", 7)) {
         _logo_bar->dsl_connected(true);
         QString ses_name = config_path +
                            QString::fromUtf8(selected_device->dev_inst()->driver->name) +
@@ -415,6 +414,7 @@ void MainWindow::run_stop()
 	case SigSession::Stopped:
         _view->show_trig_cursor(false);
         _view->update_sample(false);
+        commit_trigger(false);
         _session.start_capture(false,
 			boost::bind(&MainWindow::session_error, this,
 				QString("Capture failed"), _1));
@@ -438,6 +438,7 @@ void MainWindow::instant_stop()
     case SigSession::Stopped:
         _view->show_trig_cursor(false);
         _view->update_sample(true);
+        commit_trigger(true);
         _session.start_capture(true,
             boost::bind(&MainWindow::session_error, this,
                 QString("Capture failed"), _1));
@@ -521,7 +522,8 @@ void MainWindow::closeEvent(QCloseEvent *event)
         QString driver_name = _session.get_device()->dev_inst()->driver->name;
         QString mode_name = QString::number(_session.get_device()->dev_inst()->mode);
         QString file_name = dir.absolutePath() + "/" + driver_name + mode_name + ".dsc";
-        if (!file_name.isEmpty())
+        if (strncmp(driver_name.toLocal8Bit(), "virtual", 7) &&
+            !file_name.isEmpty())
             store_session(file_name);
     }
     event->accept();
@@ -545,6 +547,26 @@ void MainWindow::on_trigger(bool visible)
         _dso_trigger_widget->init();
         _trigger_dock->setVisible(false);
         _dso_trigger_dock->setVisible(visible);
+    }
+}
+
+void MainWindow::commit_trigger(bool instant)
+{
+    ds_trigger_init();
+
+    if (_session.get_device()->dev_inst()->mode != LOGIC ||
+        instant)
+        return;
+
+    if (!_trigger_widget->commit_trigger()) {
+        /* simple trigger check trigger_enable */
+        BOOST_FOREACH(const boost::shared_ptr<view::Signal> s, _session.get_signals())
+        {
+            assert(s);
+            boost::shared_ptr<view::LogicSignal> logicSig;
+            if (logicSig = dynamic_pointer_cast<view::LogicSignal>(s))
+                logicSig->commit_trig();
+        }
     }
 }
 

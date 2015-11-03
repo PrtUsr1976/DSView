@@ -59,6 +59,7 @@ public:
         LOGIC_FREQ,
         LOGIC_EDGE,
         LOGIC_MOVE,
+        LOGIC_CURS,
         DSO_FREQ
     };
 
@@ -75,6 +76,8 @@ public:
 
     void start_trigger_timer(int msec);
     void stop_trigger_timer();
+
+    void clear_measure();
 
 protected:
 	void paintEvent(QPaintEvent *event);
