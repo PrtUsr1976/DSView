@@ -42,12 +42,14 @@
 #include "data/decoderstack.h"
 #include "data/decode/decoder.h"
 #include "data/decodermodel.h"
+#include "data/mathstack.h"
 
 #include "view/analogsignal.h"
 #include "view/dsosignal.h"
 #include "view/logicsignal.h"
 #include "view/groupsignal.h"
 #include "view/decodetrace.h"
+#include "view/mathtrace.h"
 
 #include <assert.h>
 #include <stdexcept>
@@ -149,6 +151,8 @@ void SigSession::set_device(boost::shared_ptr<device::DevInst> dev_inst) throw(Q
     if (_dev_inst) {
         try {
             _dev_inst->use(this);
+            _cur_samplerate = _dev_inst->get_sample_rate();
+            _cur_samplelimits = _dev_inst->get_sample_limit();
         } catch(const QString e) {
             throw(e);
             return;
@@ -421,6 +425,24 @@ SigSession::capture_state SigSession::get_capture_state() const
 	return _capture_state;
 }
 
+uint64_t SigSession::cur_samplelimits() const
+{
+    return _cur_samplelimits;
+}
+
+uint64_t SigSession::cur_samplerate() const
+{
+    return _cur_samplerate;
+}
+
+double SigSession::cur_sampletime() const
+{
+    if (_cur_samplerate == 0)
+        return 0;
+    else
+        return  _cur_samplelimits * 1.0 / _cur_samplerate;
+}
+
 void SigSession::start_capture(bool instant,
     boost::function<void (const QString)> error_handler)
 {
@@ -496,7 +518,6 @@ set< boost::shared_ptr<data::SignalData> > SigSession::get_data() const
         assert(sig);
         data.insert(sig->data());
     }
-    data.insert(_group_data);
 
     return data;
 }
@@ -581,30 +602,60 @@ void SigSession::sample_thread_proc(boost::shared_ptr<device::DevInst> dev_inst,
     assert(!_cur_analog_snapshot);
 }
 
-void SigSession::read_sample_rate(const sr_dev_inst *const sdi)
+void SigSession::update_data_header(const sr_dev_inst *const sdi)
 {
     GVariant *gvar;
-    uint64_t sample_rate = 0;
+    int ret;
 
     // Read out the sample rate
     if(sdi->driver)
     {
-        const int ret = sr_config_get(sdi->driver, sdi, NULL, NULL, SR_CONF_SAMPLERATE, &gvar);
+        ret = sr_config_get(sdi->driver, sdi, NULL, NULL, SR_CONF_SAMPLERATE, &gvar);
         if (ret != SR_OK) {
-            qDebug("Failed to get samplerate\n");
+            hardware_connect_failed();
             return;
         }
 
-        sample_rate = g_variant_get_uint64(gvar);
+        _cur_samplerate = g_variant_get_uint64(gvar);
+        g_variant_unref(gvar);
+
+        ret = sr_config_get(sdi->driver, sdi, NULL, NULL, SR_CONF_LIMIT_SAMPLES, &gvar);
+        if (ret != SR_OK) {
+            hardware_connect_failed();
+            return;
+        }
+
+        _cur_samplelimits = g_variant_get_uint64(gvar);
         g_variant_unref(gvar);
     }
 
-    // Set the sample rate of all data
-    const set< boost::shared_ptr<data::SignalData> > data_set = get_data();
+    // Set the sample rate of all SignalData
+    // Logic/Analog/Dso
+    set< boost::shared_ptr<data::SignalData> > data_set;
+    BOOST_FOREACH(const boost::shared_ptr<view::Signal> sig, _signals) {
+        assert(sig);
+        data_set.insert(sig->data());
+    }
     BOOST_FOREACH(boost::shared_ptr<data::SignalData> data, data_set) {
         assert(data);
-        data->set_samplerate(sample_rate);
+        data->set_samplerate(_cur_samplerate);
     }
+#ifdef ENABLE_DECODE
+    // DecoderStack
+    BOOST_FOREACH(const boost::shared_ptr<view::DecodeTrace> d, _decode_traces)
+    {
+        assert(d);
+        d->decoder()->set_samplerate(_cur_samplerate);
+    }
+#endif
+    // MathStack
+    BOOST_FOREACH(const boost::shared_ptr<view::MathTrace> m, _math_traces)
+    {
+        assert(m);
+        m->get_math_stack()->set_samplerate(_cur_samplerate);
+    }
+    // Group
+    _group_data->set_samplerate(_cur_samplerate);
 }
 
 void SigSession::feed_in_header(const sr_dev_inst *sdi)
@@ -616,7 +667,7 @@ void SigSession::feed_in_header(const sr_dev_inst *sdi)
         i++)
         (*i)->decoder()->stop_decode();
 #endif
-    read_sample_rate(sdi);
+    update_data_header(sdi);
     //receive_data(0);
 }
 
@@ -633,8 +684,9 @@ void SigSession::add_group()
 
     if (probe_index_list.size() > 1) {
         //_group_data.reset(new data::Group(_last_sample_rate));
-        if (_group_data->get_snapshots().empty())
-            _group_data->set_samplerate(_dev_inst->get_sample_rate());
+//        if (_group_data->get_snapshots().empty())
+//            _group_data->set_samplerate(_dev_inst->get_sample_rate());
+        _group_data->set_samplerate(_cur_samplerate);
         const boost::shared_ptr<view::GroupSignal> signal(
                     new view::GroupSignal("New Group",
                                           _group_data, probe_index_list, _group_cnt));
@@ -791,10 +843,10 @@ void SigSession::init_signals()
         _signals.clear();
         vector< boost::shared_ptr<view::Signal> >().swap(_signals);
         _signals = sigs;
-
-        signals_changed();
-        data_updated();
     }
+
+    mathTraces_rebuild();
+    data_updated();
 }
 
 void SigSession::reload()
@@ -804,6 +856,7 @@ void SigSession::reload()
     if (_capture_state == Running)
         stop_capture();
 
+    //refresh(0);
     vector< boost::shared_ptr<view::Signal> > sigs;
     boost::shared_ptr<view::Signal> signal;
 
@@ -854,7 +907,7 @@ void SigSession::reload()
         _signals = sigs;
     }
 
-    signals_changed();
+    mathTraces_rebuild();
 }
 
 void SigSession::refresh(int holdtime)
@@ -862,10 +915,23 @@ void SigSession::refresh(int holdtime)
     if (_logic_data) {
         _logic_data->clear();
         _cur_logic_snapshot.reset();
+#ifdef ENABLE_DECODE
+        BOOST_FOREACH(const boost::shared_ptr<view::DecodeTrace> d, _decode_traces)
+        {
+            assert(d);
+            d->decoder()->clear();
+        }
+#endif
     }
     if (_dso_data) {
         _dso_data->clear();
         _cur_dso_snapshot.reset();
+        // MathStack
+        BOOST_FOREACH(const boost::shared_ptr<view::MathTrace> m, _math_traces)
+        {
+            assert(m);
+            m->get_math_stack()->clear();
+        }
     }
     if (_analog_data) {
         _analog_data->clear();
@@ -1007,6 +1073,14 @@ void SigSession::feed_in_dso(const sr_datafeed_dso &dso)
         _cur_dso_snapshot->append_payload(dso);
     } else {
         return;
+    }
+
+    // reset scale of dso signal
+    BOOST_FOREACH(const boost::shared_ptr<view::MathTrace> m, _math_traces)
+    {
+        assert(m);
+        if (m->enabled())
+            m->get_math_stack()->calc_fft();
     }
 
     receive_data(dso.num_samples);
@@ -1401,7 +1475,41 @@ pv::data::DecoderModel* SigSession::get_decoder_model() const
 {
     return _decoder_model;
 }
-
 #endif
+
+void SigSession::mathTraces_rebuild()
+{
+    bool has_dso_signal = false;
+    BOOST_FOREACH(const boost::shared_ptr<view::Signal> s, _signals) {
+        boost::shared_ptr<view::DsoSignal> dsoSig;
+        if (dsoSig = dynamic_pointer_cast<view::DsoSignal>(s)) {
+            has_dso_signal = true;
+            // check already have
+            std::vector< boost::shared_ptr<view::MathTrace> >::iterator iter = _math_traces.begin();
+            for(int i = 0; i < _math_traces.size(); i++, iter++)
+                if ((*iter)->get_index() == dsoSig->get_index())
+                    break;
+            // if not, rebuild
+            if (iter == _math_traces.end()) {
+                boost::shared_ptr<data::MathStack> math_stack(
+                    new data::MathStack(*this, dsoSig->get_index()));
+                boost::shared_ptr<view::MathTrace> math_trace(
+                    new view::MathTrace(*this, math_stack, dsoSig->get_index()));
+                _math_traces.push_back(math_trace);
+            }
+        }
+    }
+
+    if (!has_dso_signal)
+        _math_traces.clear();
+
+    signals_changed();
+}
+
+vector< boost::shared_ptr<view::MathTrace> > SigSession::get_math_signals()
+{
+    lock_guard<mutex> lock(_signals_mutex);
+    return _math_traces;
+}
 
 } // namespace pv

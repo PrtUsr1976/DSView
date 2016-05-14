@@ -112,6 +112,7 @@ void MainWindow::setup_ui()
 {
 	setObjectName(QString::fromUtf8("MainWindow"));
     setMinimumHeight(680);
+    setMinimumWidth(500);
 	resize(1024, 768);
 
 	// Set the window icon
@@ -129,7 +130,7 @@ void MainWindow::setup_ui()
 
 	// Setup the sampling bar
     _sampling_bar = new toolbars::SamplingBar(_session, this);
-    _trig_bar = new toolbars::TrigBar(this);
+    _trig_bar = new toolbars::TrigBar(_session, this);
     _file_bar = new toolbars::FileBar(_session, this);
     _logo_bar = new toolbars::LogoBar(_session, this);
 
@@ -191,8 +192,6 @@ void MainWindow::setup_ui()
         SLOT(run_stop()));
     connect(_sampling_bar, SIGNAL(instant_stop()), this,
         SLOT(instant_stop()));
-    connect(_sampling_bar, SIGNAL(update_scale()), _view,
-        SLOT(update_scale()), Qt::DirectConnection);
     connect(_sampling_bar, SIGNAL(sample_count_changed()), _trigger_widget,
         SLOT(device_change()));
     connect(_dso_trigger_widget, SIGNAL(set_trig_pos(quint64)), _view,
@@ -247,6 +246,8 @@ void MainWindow::setup_ui()
             SLOT(test_data_error()));
     connect(&_session, SIGNAL(malloc_error()), this,
             SLOT(malloc_error()));
+    connect(&_session, SIGNAL(hardware_connect_failed()), this,
+            SLOT(hardware_connect_failed()));
 
     connect(_view, SIGNAL(cursor_update()), _measure_widget,
             SLOT(cursor_update()));
@@ -295,18 +296,8 @@ void MainWindow::update_device_list()
 #ifdef ENABLE_DECODE
     _protocol_widget->del_all_protocol();
 #endif
-    _trig_bar->close_all();
-
-    if (_session.get_device()->dev_inst()->mode == LOGIC) {
-        _trig_bar->enable_protocol(true);
-    } else {
-        _trig_bar->enable_protocol(false);
-    }
-    if (_session.get_device()->dev_inst()->mode == DSO) {
-        _sampling_bar->enable_toggle(false);
-    } else {
-        _sampling_bar->enable_toggle(true);
-    }
+    _trig_bar->reload();
+    _sampling_bar->reload();
 
     shared_ptr<pv::device::DevInst> selected_device = _session.get_device();
     _device_manager.add_device(selected_device);
@@ -480,6 +471,17 @@ void MainWindow::malloc_error()
     msg.exec();
 }
 
+void MainWindow::hardware_connect_failed()
+{
+    _session.stop_capture();
+    QMessageBox msg(this);
+    msg.setText(tr("Hardware Connect Failed"));
+    msg.setInformativeText(tr("Please check hardware connection!"));
+    msg.setStandardButtons(QMessageBox::Ok);
+    msg.setIcon(QMessageBox::Warning);
+    msg.exec();
+}
+
 void MainWindow::capture_state_changed(int state)
 {
     _file_bar->enable_toggle(state != SigSession::Running);
@@ -501,7 +503,7 @@ void MainWindow::capture_state_changed(int state)
                     if (gvar != NULL) {
                         uint64_t actual_samples = g_variant_get_uint64(gvar);
                         g_variant_unref(gvar);
-                        if (actual_samples != _session.get_device()->get_sample_limit()) {
+                        if (actual_samples != _session.cur_samplelimits()) {
                             show_session_error(tr("RLE Mode Warning"),
                                                tr("Hardware buffer is full!\nActually received samples is less than setted sample depth!"));
                         }
@@ -534,8 +536,7 @@ void MainWindow::closeEvent(QCloseEvent *event)
 void MainWindow::on_protocol(bool visible)
 {
 #ifdef ENABLE_DECODE
-    if (_session.get_device()->dev_inst()->mode == LOGIC)
-        _protocol_dock->setVisible(visible);
+    _protocol_dock->setVisible(visible);
 #endif
 }
 
