@@ -17,12 +17,11 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
  */
-#include <libsigrokdecode/libsigrokdecode.h>
-
 #include <boost/foreach.hpp>
 #include <boost/thread/thread.hpp>
 
 #include <stdexcept>
+#include <algorithm>
 
 #include <QDebug>
 
@@ -56,8 +55,9 @@ namespace data {
 
 const double DecoderStack::DecodeMargin = 1.0;
 const double DecoderStack::DecodeThreshold = 0.2;
-const int64_t DecoderStack::DecodeChunkLength = 1024 * 1024;
-const unsigned int DecoderStack::DecodeNotifyPeriod = 1;
+const int64_t DecoderStack::DecodeChunkLength = 4 * 1024;
+//const int64_t DecoderStack::DecodeChunkLength = 1024 * 1024;
+const unsigned int DecoderStack::DecodeNotifyPeriod = 1024;
 
 mutex DecoderStack::_global_decode_mutex;
 
@@ -332,7 +332,7 @@ void DecoderStack::clear()
 	_sample_count = 0;
 	_frame_complete = false;
 	_samples_decoded = 0;
-    //new_decode_data();
+    new_decode_data();
 	_error_message = QString();
     for (map<const Row, RowData>::const_iterator i = _rows.begin();
         i != _rows.end(); i++)
@@ -342,7 +342,7 @@ void DecoderStack::clear()
 
 void DecoderStack::stop_decode()
 {
-    _snapshot.reset();
+    //_snapshot.reset();
 
     if(_decode_state == Stopped) {
         clear();
@@ -397,12 +397,14 @@ void DecoderStack::begin_decode()
 	if (snapshots.empty())
 		return;
 	_snapshot = snapshots.front();
+    if (_snapshot->empty())
+        return;
 
 	// Get the samplerate and start time
 	_start_time = data->get_start_time();
 	_samplerate = data->samplerate();
-	if (_samplerate == 0.0)
-		_samplerate = 1.0;
+    if (_samplerate == 0.0)
+        return;
 
     //_decode_thread = boost::thread(&DecoderStack::decode_proc, this);
     _decode_thread.reset(new boost::thread(&DecoderStack::decode_proc, this));
@@ -437,14 +439,26 @@ void DecoderStack::decode_data(
     const unsigned int unit_size, srd_session *const session)
 {
     uint8_t *chunk = NULL;
-
+    uint64_t last_cnt = 0;
+    uint64_t notify_cnt = (decode_end - decode_start + 1)/100;
     const uint64_t chunk_sample_count =
         DecodeChunkLength / _snapshot->unit_size();
+    srd_decoder_inst *logic_di = NULL;
+    // find the first level decoder instant
+    for (GSList *d = session->di_list; d; d = d->next) {
+        srd_decoder_inst *di = (srd_decoder_inst *)d->data;
+        srd_decoder *decoder = di->decoder;
+        const bool have_probes = (decoder->channels || decoder->opt_channels) != 0;
+        if (have_probes) {
+            logic_di = di;
+            break;
+        }
+    }
 
-    for (uint64_t i = decode_start;
-        !boost::this_thread::interruption_requested() &&
-            i < decode_end && !_no_memory;
-        i += chunk_sample_count)
+    uint8_t chunk_type = 0;
+    uint64_t i = decode_start;
+    while(!boost::this_thread::interruption_requested() &&
+          i < decode_end && !_no_memory)
     {
         //lock_guard<mutex> decode_lock(_global_decode_mutex);
 
@@ -452,20 +466,56 @@ void DecoderStack::decode_data(
             i + chunk_sample_count, decode_end);
         chunk = _snapshot->get_samples(i, chunk_end);
 
-        if (srd_session_send(session, i, chunk_end, chunk,
+        if (srd_session_send(session, chunk_type, i, chunk_end, chunk,
                 (chunk_end - i) * unit_size, unit_size) != SRD_OK) {
             _error_message = tr("Decoder reported an error");
             break;
         }
 
-        {
-            lock_guard<mutex> lock(_output_mutex);
-            _samples_decoded = chunk_end - decode_start + 1;
+        if (logic_di && logic_di->logic_mask != 0) {
+            uint64_t cur_pos = logic_di->cur_pos;
+            uint64_t sample = _snapshot->get_sample(cur_pos) & logic_di->logic_mask;
+            if (logic_di->edge_index == -1) {
+                std::vector<uint64_t> pos_vector;
+                cur_pos++;
+                for (int j =0 ; j < logic_di->dec_num_channels; j++) {
+                    int index = logic_di->dec_channelmap[j];
+                    if (index != -1 && (logic_di->logic_mask & (1 << index))) {
+                        bool last_sample = (sample & (1 << index)) ? 1 : 0;
+                        pos_vector.push_back(cur_pos);
+                        _snapshot->get_nxt_edge(pos_vector.back(), last_sample, decode_end, 1, index);
+                    }
+                }
+                cur_pos = *std::min_element(pos_vector.begin(), pos_vector.end());
+            } else {
+                bool last_sample = (sample & (1 << logic_di->edge_index)) ? 1 : 0;
+                do {
+                    cur_pos++;
+                    if (!_snapshot->get_nxt_edge(cur_pos, last_sample, decode_end, 1, logic_di->edge_index))
+                        break;
+                    sample = _snapshot->get_sample(cur_pos) & logic_di->logic_mask;
+                    last_sample = (sample & (1 << logic_di->edge_index)) ? 1 : 0;
+                } while(sample != logic_di->exp_logic);
+            }
+
+            i = cur_pos;
+            if (i >= decode_end)
+                i = decode_end;
+            chunk_type = 0;
+        } else {
+            i += chunk_sample_count;
+            chunk_type = 1;
         }
 
-        if (i % DecodeNotifyPeriod == 0)
-            new_decode_data();
+        {
+            lock_guard<mutex> lock(_output_mutex);
+            _samples_decoded = i - decode_start + 1;
+        }
 
+        if ((i - last_cnt) > notify_cnt) {
+            last_cnt = i;
+            new_decode_data();
+        }
     }
     _options_changed = false;
     decode_done();
@@ -492,6 +542,12 @@ void DecoderStack::decode_proc()
 	// Create the decoders
 	const unsigned int unit_size = _snapshot->unit_size();
 
+    // Get the intial sample count
+    {
+        unique_lock<mutex> input_lock(_input_mutex);
+        sample_count = _sample_count = _snapshot->get_sample_count();
+    }
+
 	BOOST_FOREACH(const shared_ptr<decode::Decoder> &dec, _stack)
 	{
 		srd_decoder_inst *const di = dec->create_decoder_inst(session, unit_size);
@@ -508,13 +564,7 @@ void DecoderStack::decode_proc()
 
 		prev_di = di;
         decode_start = dec->decode_start();
-        decode_end = min(dec->decode_end(), _snapshot->get_sample_count());
-	}
-
-	// Get the intial sample count
-	{
-		unique_lock<mutex> input_lock(_input_mutex);
-        sample_count = _sample_count = _snapshot->get_sample_count();
+        decode_end = min(dec->decode_end(), _sample_count-1);
 	}
 
 	// Start the session
@@ -646,6 +696,11 @@ bool DecoderStack::options_changed() const
 void DecoderStack::set_options_changed(bool changed)
 {
     _options_changed = changed;
+}
+
+bool DecoderStack::out_of_memory() const
+{
+    return _no_memory;
 }
 
 } // namespace data

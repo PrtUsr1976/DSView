@@ -197,6 +197,41 @@ void DecodeTrace::paint_back(QPainter &p, int left, int right)
     p.drawPolygon(start_points, countof(start_points));
     p.drawPolygon(end_points, countof(end_points));
 
+    // --draw headings
+    const int row_height = _view->get_signalHeight();
+    for (size_t i = 0; i < _cur_row_headings.size(); i++)
+    {
+        const int y = i * row_height + get_y() - _totalHeight * 0.5;
+
+        p.setPen(QPen(Qt::NoPen));
+        p.setBrush(QApplication::palette().brush(QPalette::WindowText));
+
+        const QRect r(left + ArrowSize * 2, y,
+            right - left, row_height / 2);
+        const QString h(_cur_row_headings[i]);
+        const int f = Qt::AlignLeft | Qt::AlignVCenter |
+            Qt::TextDontClip;
+        const QPointF points[] = {
+            QPointF(left, r.center().y() - ArrowSize),
+            QPointF(left + ArrowSize, r.center().y()),
+            QPointF(left, r.center().y() + ArrowSize)
+        };
+        p.drawPolygon(points, countof(points));
+
+        // Draw the outline
+        QFont font=p.font();
+        font.setPointSize(DefaultFontSize);
+        p.setFont(font);
+//		p.setPen(QApplication::palette().color(QPalette::Base));
+//		for (int dx = -1; dx <= 1; dx++)
+//			for (int dy = -1; dy <= 1; dy++)
+//				if (dx != 0 && dy != 0)
+//					p.drawText(r.translated(dx, dy), f, h);
+
+        // Draw the text
+        p.setPen(DARK_FORE);
+        p.drawText(r, f, h);
+    }
 }
 
 void DecodeTrace::paint_mid(QPainter &p, int left, int right)
@@ -229,15 +264,9 @@ void DecodeTrace::paint_mid(QPainter &p, int left, int right)
 	const QString err = _decoder_stack->error_message();
 	if (!err.isEmpty())
 	{
-        //draw_unresolved_period(p, annotation_height, left, right,
-        //	samples_per_pixel, pixels_offset);
 		draw_error(p, err, left, right);
 		return;
 	}
-
-    // Draw the hatching
-    if (draw_unresolved_period(p, annotation_height, left, right))
-        return;
 
 	// Iterate through the rows
 	assert(_view);
@@ -306,45 +335,45 @@ void DecodeTrace::paint_fore(QPainter &p, int left, int right)
 
 	(void)right;
 
-    const int row_height = _view->get_signalHeight();
+//    const int row_height = _view->get_signalHeight();
 
-	for (size_t i = 0; i < _cur_row_headings.size(); i++)
-	{
-        const int y = (i + 0.5) * row_height + get_y() - _totalHeight * 0.5;
+//	for (size_t i = 0; i < _cur_row_headings.size(); i++)
+//	{
+//        const int y = (i + 0.5) * row_height + get_y() - _totalHeight * 0.5;
 
-		p.setPen(QPen(Qt::NoPen));
-		p.setBrush(QApplication::palette().brush(QPalette::WindowText));
+//		p.setPen(QPen(Qt::NoPen));
+//		p.setBrush(QApplication::palette().brush(QPalette::WindowText));
 
-		if (i != 0)
-		{
-			const QPointF points[] = {
-				QPointF(left, y - ArrowSize),
-				QPointF(left + ArrowSize, y),
-				QPointF(left, y + ArrowSize)
-			};
-			p.drawPolygon(points, countof(points));
-		}
+//		if (i != 0)
+//		{
+//			const QPointF points[] = {
+//				QPointF(left, y - ArrowSize),
+//				QPointF(left + ArrowSize, y),
+//				QPointF(left, y + ArrowSize)
+//			};
+//			p.drawPolygon(points, countof(points));
+//		}
 
-		const QRect r(left + ArrowSize * 2, y - row_height / 2,
-			right - left, row_height);
-		const QString h(_cur_row_headings[i]);
-        const int f = Qt::AlignLeft | Qt::AlignBottom |
-			Qt::TextDontClip;
+//		const QRect r(left + ArrowSize * 2, y - row_height / 2,
+//			right - left, row_height);
+//		const QString h(_cur_row_headings[i]);
+//        const int f = Qt::AlignLeft | Qt::AlignBottom |
+//			Qt::TextDontClip;
 
-		// Draw the outline
-        QFont font=p.font();
-        font.setPointSize(DefaultFontSize);
-        p.setFont(font);
-		p.setPen(QApplication::palette().color(QPalette::Base));
-		for (int dx = -1; dx <= 1; dx++)
-			for (int dy = -1; dy <= 1; dy++)
-				if (dx != 0 && dy != 0)
-					p.drawText(r.translated(dx, dy), f, h);
+//		// Draw the outline
+//        QFont font=p.font();
+//        font.setPointSize(DefaultFontSize);
+//        p.setFont(font);
+////		p.setPen(QApplication::palette().color(QPalette::Base));
+////		for (int dx = -1; dx <= 1; dx++)
+////			for (int dy = -1; dy <= 1; dy++)
+////				if (dx != 0 && dy != 0)
+////					p.drawText(r.translated(dx, dy), f, h);
 
-		// Draw the text
-		p.setPen(QApplication::palette().color(QPalette::WindowText));
-		p.drawText(r, f, h);
-	}
+//		// Draw the text
+//        p.setPen(DARK_FORE);
+//		p.drawText(r, f, h);
+//	}
 }
 
 bool DecodeTrace::create_popup()
@@ -512,7 +541,7 @@ void DecodeTrace::draw_nodetail(QPainter &p,
     size_t base_colour) const
 {
     const QRectF nodetail_rect(left, y - h/2 + 0.5, right - left, h);
-    QString info = tr("Zoom in For Detial");
+    QString info = tr("Zoom in For Detials");
     int info_left = nodetail_rect.center().x() - p.boundingRect(QRectF(), 0, info).width();
     int info_right = nodetail_rect.center().x() + p.boundingRect(QRectF(), 0, info).width();
     int height = p.boundingRect(QRectF(), 0, info).height();
@@ -635,40 +664,6 @@ void DecodeTrace::draw_error(QPainter &p, const QString &message,
     font.setPointSize(DefaultFontSize);
     p.setFont(font);
 	p.drawText(text_rect, message);
-}
-
-bool DecodeTrace::draw_unresolved_period(QPainter &p, int h, int left,
-    int right)
-{
-	using namespace pv::data;
-	using pv::data::decode::Decoder;
-
-	assert(_decoder_stack);	
-
-    boost::shared_ptr<Logic> data;
-    boost::shared_ptr<LogicSignal> logic_signal;
-
-    //const int64_t need_sample_count = _decoder_stack->sample_count();
-    const uint64_t need_sample_count = _decode_end - _decode_start + 1;
-    if (need_sample_count == 0)
-        return true;
-
-    const uint64_t samples_decoded = _decoder_stack->samples_decoded();
-    if (need_sample_count == samples_decoded)
-        return false;
-
-    const int y = get_y();
-    const QRectF no_decode_rect(left, y - h/2 + 0.5, right - left, h);
-
-    const int progress100 = ceil(samples_decoded * 100.0 / need_sample_count);
-    p.setPen(dsLightBlue);
-    QFont font=p.font();
-    font.setPointSize(_view->get_signalHeight()*2/3);
-    font.setBold(true);
-    p.setFont(font);
-    p.drawText(no_decode_rect, Qt::AlignCenter | Qt::AlignVCenter, QString::number(_progress)+"%");
-
-    return true;
 }
 
 void DecodeTrace::draw_unshown_row(QPainter &p, int y, int h, int left,
@@ -830,12 +825,15 @@ void DecodeTrace::commit_probes()
 
 void DecodeTrace::on_new_decode_data()
 {
-    const uint64_t need_sample_count = _decode_end - _decode_start + 1;
-    if (need_sample_count == 0) {
+    uint64_t real_end = min(_decoder_stack->sample_count(), _decode_end+1);
+    const int64_t need_sample_count = real_end - _decode_start;
+    if (real_end == 0) {
+        _progress = 0;
+    } else if (need_sample_count <= 0) {
         _progress = 100;
     } else {
         const uint64_t samples_decoded = _decoder_stack->samples_decoded();
-        _progress = ceil(samples_decoded * 100.0 / need_sample_count);
+        _progress = floor(samples_decoded * 100.0 / need_sample_count);
     }
     decoded_progress(_progress);
 
@@ -850,10 +848,11 @@ int DecodeTrace::get_progress() const
 
 void DecodeTrace::on_decode_done()
 {
-    if (_view) {
-        _view->set_update(_viewport, true);
-        _view->signals_changed();
-    }
+//    if (_view) {
+//        _view->set_update(_viewport, true);
+//        _view->signals_changed();
+//    }
+    on_new_decode_data();
     _session.decode_done();
 }
 
