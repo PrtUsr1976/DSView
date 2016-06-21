@@ -28,11 +28,11 @@
 #include "../data/decoderstack.h"
 #include "../dialogs/protocollist.h"
 #include "../dialogs/protocolexp.h"
+#include "../dialogs/dsmessagebox.h"
 
 #include <QObject>
 #include <QHBoxLayout>
 #include <QPainter>
-#include <QMessageBox>
 #include <QFormLayout>
 #include <QStandardItemModel>
 #include <QTableView>
@@ -40,9 +40,14 @@
 #include <QScrollBar>
 #include <QLineEdit>
 #include <QRegExp>
+#include <QFuture>
+#include <QProgressDialog>
+#include <QtConcurrent/QtConcurrent>
+#include <QSizePolicy>
 
 #include <boost/foreach.hpp>
 #include <boost/shared_ptr.hpp>
+#include <algorithm>
 
 namespace pv {
 namespace dock {
@@ -50,7 +55,9 @@ namespace dock {
 ProtocolDock::ProtocolDock(QWidget *parent, SigSession &session) :
     QScrollArea(parent),
     _session(session),
-    _cur_search_index(-1)
+    _cur_search_index(-1),
+    _search_edited(false),
+    _searching(false)
 {
     _up_widget = new QWidget(this);
 
@@ -149,21 +156,19 @@ ProtocolDock::ProtocolDock(QWidget *parent, SigSession &session) :
     search_button->setFixedWidth(search_button->height());
     search_button->setDisabled(true);
     _search_edit = new QLineEdit(_dn_widget);
+    _search_edit->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     _search_edit->setPlaceholderText(tr("search"));
     QHBoxLayout *search_layout = new QHBoxLayout();
     search_layout->addWidget(search_button);
-    search_layout->addStretch();
+    search_layout->addStretch(1);
     search_layout->setContentsMargins(0, 0, 0, 0);
     _search_edit->setLayout(search_layout);
     _search_edit->setTextMargins(search_button->width(), 0, 0, 0);
-    QSizePolicy sp = _search_edit->sizePolicy();
-    sp.setHorizontalStretch(1);
-    _search_edit->setSizePolicy(sp);
 
-    QHBoxLayout *dn_search_layout = new QHBoxLayout();
-    dn_search_layout->addWidget(_pre_button, 0, Qt::AlignLeft);
-    dn_search_layout->addWidget(_search_edit, 0, Qt::AlignLeft);
-    dn_search_layout->addWidget(_nxt_button, 0, Qt::AlignRight);
+    _dn_search_layout = new QHBoxLayout();
+    _dn_search_layout->addWidget(_pre_button, 0, Qt::AlignLeft);
+    _dn_search_layout->addWidget(_search_edit, 1, Qt::AlignLeft);
+    _dn_search_layout->addWidget(_nxt_button, 0, Qt::AlignRight);
 
     _matchs_label = new QLabel(_dn_widget);
     QHBoxLayout *dn_match_layout = new QHBoxLayout();
@@ -171,13 +176,13 @@ ProtocolDock::ProtocolDock(QWidget *parent, SigSession &session) :
     dn_match_layout->addWidget(_matchs_label, 0, Qt::AlignLeft);
     dn_match_layout->addStretch(1);
 
-    QVBoxLayout *dn_layout = new QVBoxLayout();
-    dn_layout->addLayout(dn_title_layout);
-    dn_layout->addLayout(dn_search_layout);
-    dn_layout->addLayout(dn_match_layout);
-    dn_layout->addWidget(_table_view);
+    _dn_layout = new QVBoxLayout();
+    _dn_layout->addLayout(dn_title_layout);
+    _dn_layout->addLayout(_dn_search_layout);
+    _dn_layout->addLayout(dn_match_layout);
+    _dn_layout->addWidget(_table_view);
 
-    _dn_widget->setLayout(dn_layout);
+    _dn_widget->setLayout(_dn_layout);
     _dn_widget->setMinimumHeight(350);
 
     _split_widget = new QSplitter(this);
@@ -199,7 +204,7 @@ ProtocolDock::ProtocolDock(QWidget *parent, SigSession &session) :
     connect(_table_view, SIGNAL(clicked(QModelIndex)), this, SLOT(item_clicked(QModelIndex)));
     connect(_table_view->horizontalHeader(), SIGNAL(sectionResized(int,int,int)), this, SLOT(column_resize(int, int, int)));
     //connect(_table_view->verticalScrollBar(), SIGNAL(sliderMoved()), this, SLOT(sliderMoved()));
-    connect(_search_edit, SIGNAL(editingFinished()), this, SLOT(search_done()));
+    connect(_search_edit, SIGNAL(editingFinished()), this, SLOT(search_changed()));
 }
 
 ProtocolDock::~ProtocolDock()
@@ -214,6 +219,18 @@ void ProtocolDock::paintEvent(QPaintEvent *)
 //    style()->drawPrimitive(QStyle::PE_Widget, &opt, &p, this);
 }
 
+void ProtocolDock::resizeEvent(QResizeEvent *event)
+{
+    int width = this->visibleRegion().boundingRect().width();
+    width = width - _dn_layout->margin() * 2 -
+            _dn_search_layout->margin() * 2 -
+            _dn_search_layout->spacing() * 2 -
+            _pre_button->width()-_nxt_button->width();
+    width = std::max(width, 0);
+    _search_edit->setMinimumWidth(width);
+    QScrollArea::resizeEvent(event);
+}
+
 int ProtocolDock::decoder_name_cmp(const void *a, const void *b)
 {
     return strcmp(((const srd_decoder*)a)->name,
@@ -223,11 +240,11 @@ int ProtocolDock::decoder_name_cmp(const void *a, const void *b)
 void ProtocolDock::add_protocol()
 {
     if (_session.get_device()->dev_inst()->mode != LOGIC) {
-        QMessageBox msg(this);
-        msg.setText(tr("Protocol Analyzer"));
-        msg.setInformativeText(tr("Protocol Analyzer is only valid in Digital Mode!"));
-        msg.setStandardButtons(QMessageBox::Ok);
-        msg.setIcon(QMessageBox::Warning);
+        dialogs::DSMessageBox msg(this);
+        msg.mBox()->setText(tr("Protocol Analyzer"));
+        msg.mBox()->setInformativeText(tr("Protocol Analyzer is only valid in Digital Mode!"));
+        msg.mBox()->setStandardButtons(QMessageBox::Ok);
+        msg.mBox()->setIcon(QMessageBox::Warning);
         msg.exec();
     } else {
         srd_decoder *const decoder =
@@ -330,11 +347,11 @@ void ProtocolDock::del_protocol()
             _progress_label_list.clear();
             _protocol_index_list.clear();
         } else {
-            QMessageBox msg(this);
-            msg.setText(tr("Protocol Analyzer"));
-            msg.setInformativeText(tr("No Protocol Analyzer to delete!"));
-            msg.setStandardButtons(QMessageBox::Ok);
-            msg.setIcon(QMessageBox::Warning);
+            dialogs::DSMessageBox msg(NULL);
+            msg.mBox()->setText(tr("Protocol Analyzer"));
+            msg.mBox()->setInformativeText(tr("No Protocol Analyzer to delete!"));
+            msg.mBox()->setStandardButtons(QMessageBox::Ok);
+            msg.mBox()->setIcon(QMessageBox::Warning);
             msg.exec();
         }
     } else {
@@ -543,6 +560,7 @@ void ProtocolDock::export_table_view()
 
 void ProtocolDock::search_pre()
 {
+    search_update();
     // now the proxy only contains rows that match the name
     // let's take the pre one and map it to the original model
     if (_model_proxy.rowCount() == 0) {
@@ -598,6 +616,7 @@ void ProtocolDock::search_pre()
 
 void ProtocolDock::search_nxt()
 {
+    search_update();
     // now the proxy only contains rows that match the name
     // let's take the pre one and map it to the original model
     if (_model_proxy.rowCount() == 0) {
@@ -661,6 +680,46 @@ void ProtocolDock::search_done()
         _matchs_label->setText("...");
     else
         _matchs_label->setText(QString::number(_model_proxy.rowCount()));
+}
+
+void ProtocolDock::search_changed()
+{
+    _search_edited = true;
+    _matchs_label->setText("...");
+}
+
+void ProtocolDock::search_update()
+{
+    if (!_search_edited)
+        return;
+
+    pv::data::DecoderModel *decoder_model = _session.get_decoder_model();
+    boost::shared_ptr<pv::data::DecoderStack> decoder_stack = decoder_model->getDecoderStack();
+    if (!decoder_stack)
+        return;
+
+    if (decoder_stack->list_annotation_size(_model_proxy.filterKeyColumn()) > ProgressRows) {
+        QFuture<void> future;
+        future = QtConcurrent::run([&]{
+            search_done();
+        });
+        Qt::WindowFlags flags = Qt::CustomizeWindowHint;
+        QProgressDialog dlg(tr("Searching..."),
+                            tr("Cancel"),0,0,this,flags);
+        dlg.setWindowModality(Qt::WindowModal);
+        dlg.setWindowFlags(Qt::Dialog | Qt::FramelessWindowHint);
+        dlg.setCancelButton(NULL);
+
+        QFutureWatcher<void> watcher;
+        watcher.setFuture(future);
+        connect(&watcher,SIGNAL(finished()),&dlg,SLOT(cancel()));
+
+        dlg.exec();
+    } else {
+        search_done();
+    }
+    _search_edited = false;
+    //search_done();
 }
 
 

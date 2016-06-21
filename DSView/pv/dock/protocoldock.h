@@ -38,6 +38,7 @@
 #include <QSortFilterProxyModel>
 
 #include <vector>
+#include <boost/thread.hpp>
 
 #include <libsigrok4DSL/libsigrok.h>
 
@@ -58,11 +59,17 @@ class ProtocolDock : public QScrollArea
     Q_OBJECT
 
 public:
+    static const uint64_t ProgressRows = 100000;
+
+public:
     ProtocolDock(QWidget *parent, SigSession &session);
     ~ProtocolDock();
-    void paintEvent(QPaintEvent *);
 
     void del_all_protocol();
+
+protected:
+    void paintEvent(QPaintEvent *);
+    void resizeEvent(QResizeEvent *);
 
 signals:
     void protocol_updated();
@@ -80,6 +87,8 @@ private slots:
     void search_pre();
     void search_nxt();
     void search_done();
+    void search_changed();
+    void search_update();
 
 private:
     static int decoder_name_cmp(const void *a, const void *b);
@@ -98,6 +107,8 @@ private:
     QPushButton *_pre_button;
     QPushButton *_nxt_button;
     QLineEdit *_search_edit;
+    QHBoxLayout *_dn_search_layout;
+    QVBoxLayout *_dn_layout;
     QLabel *_matchs_label;
 
     QPushButton *_add_button;
@@ -113,6 +124,10 @@ private:
 
     QPushButton *_dn_set_button;
     QPushButton *_dn_save_button;
+
+    mutable boost::mutex _search_mutex;
+    bool _search_edited;
+    bool _searching;
 };
 
 } // namespace dock

@@ -29,11 +29,11 @@
 
 #include <QSignalMapper>
 #include <QFormLayout>
-#include <QDialog>
 
 #include <boost/shared_ptr.hpp>
 
 #include <pv/prop/binding/decoderoptions.h>
+#include "../dialogs/dsdialog.h"
 
 struct srd_channel;
 struct srd_decoder;
@@ -89,7 +89,7 @@ private:
 	static const QColor Colours[16];
 	static const QColor OutlineColours[16];
 
-    static const int DefaultFontSize = 8;
+    static const int DefaultFontSize = 10;
     static const int ControlRectWidth = 5;
     static const int MaxAnnType = 100;
 
@@ -224,7 +224,7 @@ private:
 	std::vector<QString> _cur_row_headings;
 
     QFormLayout *_popup_form;
-    QDialog *_popup;
+    dialogs::DSDialog *_popup;
 };
 
 } // namespace view

@@ -52,6 +52,7 @@ extern "C" {
 #include "../widgets/decodermenu.h"
 #include "../device/devinst.h"
 #include "../view/cursor.h"
+#include "../toolbars/titlebar.h"
 
 using namespace boost;
 using namespace std;
@@ -239,6 +240,14 @@ void DecodeTrace::paint_mid(QPainter &p, int left, int right)
 {
     using namespace pv::data::decode;
 
+    assert(_decoder_stack);
+    const QString err = _decoder_stack->error_message();
+    if (!err.isEmpty())
+    {
+        draw_error(p, err, left, right);
+        return;
+    }
+
 	const double scale = _view->scale();
 	assert(scale > 0);
 
@@ -265,14 +274,6 @@ void DecodeTrace::paint_mid(QPainter &p, int left, int right)
         end_sample = samples_decoded;
 
     const int annotation_height = _view->get_signalHeight();
-
-	assert(_decoder_stack);
-	const QString err = _decoder_stack->error_message();
-	if (!err.isEmpty())
-	{
-		draw_error(p, err, left, right);
-		return;
-	}
 
 	// Iterate through the rows
 	assert(_view);
@@ -335,52 +336,13 @@ void DecodeTrace::paint_fore(QPainter &p, int left, int right)
 	using namespace pv::data::decode;
 
 	(void)right;
-
-//    const int row_height = _view->get_signalHeight();
-
-//	for (size_t i = 0; i < _cur_row_headings.size(); i++)
-//	{
-//        const int y = (i + 0.5) * row_height + get_y() - _totalHeight * 0.5;
-
-//		p.setPen(QPen(Qt::NoPen));
-//		p.setBrush(QApplication::palette().brush(QPalette::WindowText));
-
-//		if (i != 0)
-//		{
-//			const QPointF points[] = {
-//				QPointF(left, y - ArrowSize),
-//				QPointF(left + ArrowSize, y),
-//				QPointF(left, y + ArrowSize)
-//			};
-//			p.drawPolygon(points, countof(points));
-//		}
-
-//		const QRect r(left + ArrowSize * 2, y - row_height / 2,
-//			right - left, row_height);
-//		const QString h(_cur_row_headings[i]);
-//        const int f = Qt::AlignLeft | Qt::AlignBottom |
-//			Qt::TextDontClip;
-
-//		// Draw the outline
-//        QFont font=p.font();
-//        font.setPointSize(DefaultFontSize);
-//        p.setFont(font);
-////		p.setPen(QApplication::palette().color(QPalette::Base));
-////		for (int dx = -1; dx <= 1; dx++)
-////			for (int dy = -1; dy <= 1; dy++)
-////				if (dx != 0 && dy != 0)
-////					p.drawText(r.translated(dx, dy), f, h);
-
-//		// Draw the text
-//        p.setPen(DARK_FORE);
-//		p.drawText(r, f, h);
-//	}
 }
 
 bool DecodeTrace::create_popup()
 {
     int ret = false;
-    _popup = new QDialog();
+    _popup = new dialogs::DSDialog();
+
     create_popup_form();
 
     if (QDialog::Accepted == _popup->exec())
@@ -397,8 +359,7 @@ bool DecodeTrace::create_popup()
         }
     }
 
-    if (_popup_form)
-        QWidget().setLayout(_popup_form);
+    delete _popup_form;
     delete _popup;
     _popup = NULL;
     _popup_form = NULL;
@@ -414,14 +375,13 @@ void DecodeTrace::create_popup_form()
     // which then goes out of scope destroying the layout and all the child
     // widgets.
     if (_popup_form)
-        QWidget().setLayout(_popup_form);
+        _popup->reload(false);
 
-    _popup_form = new QFormLayout(_popup);
-    _popup->setLayout(_popup_form);
+    _popup_form = new QFormLayout();
+    _popup->layout()->addLayout(_popup_form);
+    _popup->setTitle(tr("Decoder Options"));
+
     populate_popup_form(_popup, _popup_form);
-    const int width = _popup_form->sizeHint().width();
-    const int height = _popup_form->sizeHint().height();
-    _popup->resize(width, height);
 }
 
 void DecodeTrace::populate_popup_form(QWidget *parent, QFormLayout *form)
@@ -650,24 +610,19 @@ void DecodeTrace::draw_error(QPainter &p, const QString &message,
 	int left, int right)
 {
 	const int y = get_y();
+    const int h = get_totalHeight();
 
-	p.setPen(ErrorBgColour.darker());
-	p.setBrush(ErrorBgColour);
-
-	const QRectF bounding_rect =
-		QRectF(left, INT_MIN / 2 + y, right - left, INT_MAX);
-	const QRectF text_rect = p.boundingRect(bounding_rect,
-		Qt::AlignCenter, message);
-	const float r = text_rect.height() / 4;
-
-	p.drawRoundedRect(text_rect.adjusted(-r, -r, r, r), r, r,
-		Qt::AbsoluteSize);
-
-	p.setPen(get_text_colour());
+    const QRectF text_rect(left, y - h/2 + 0.5, right - left, h);
+    const QRectF bounding_rect = p.boundingRect(text_rect,
+            Qt::AlignCenter, message);
+    p.setPen(Qt::red);
     QFont font=p.font();
     font.setPointSize(DefaultFontSize);
     p.setFont(font);
-	p.drawText(text_rect, message);
+    if (bounding_rect.width() < text_rect.width())
+        p.drawText(text_rect, Qt::AlignCenter, tr("Error: ")+message);
+    else
+        p.drawText(text_rect, Qt::AlignCenter, tr("Error: ..."));
 }
 
 void DecodeTrace::draw_unshown_row(QPainter &p, int y, int h, int left,

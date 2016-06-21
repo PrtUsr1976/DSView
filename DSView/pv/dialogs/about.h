@@ -24,18 +24,13 @@
 #ifndef DSVIEW_PV_ABOUT_H
 #define DSVIEW_PV_ABOUT_H
 
-#include <QDialog>
-
-#include <memory>
-
-namespace Ui {
-class About;
-}
+#include <QLabel>
+#include "dsdialog.h"
 
 namespace pv {
 namespace dialogs {
 
-class About : public QDialog
+class About : public DSDialog
 {
 	Q_OBJECT
 
@@ -43,11 +38,9 @@ public:
 	explicit About(QWidget *parent = 0);
 	~About();
 
-protected:
-    void accept();
-
 private:
-	Ui::About *ui;
+    QLabel *_logo;
+    QLabel *_info;
 };
 
 } // namespace dialogs
