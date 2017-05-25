@@ -2,7 +2,6 @@
 *~
 *.Plo
 *.pc
-*.pc.in
 *.Po
 *.la
 *.lo
@@ -10,8 +9,10 @@ CMakeFiles
 CMakeCache.txt
 *.cxx_parameters
 autom4te.cache
-*.cmake
 !cmake_modules
+CPackConfig.cmake
+CPackSourceConfig.cmake
+cmake_install.cmake
 Makefile
 *.cxx
 config.guess
@@ -43,9 +44,6 @@ moc_*.cpp_parameters
 
 libsigrok4DSL/version.h
 
-libusbx-1.0.18/doc/doxygen.cfg
-libusbx-1.0.18/m4/
-
 DSView-prj
-libsigrokdecode
 build*
+share
