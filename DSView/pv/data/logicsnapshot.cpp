@@ -220,12 +220,15 @@ void LogicSnapshot::append_cross_payload(
     if (_sample_count >= _total_sample_count)
         return;
 
+    _src_ptr = logic.data;
+    uint64_t len = logic.length;
     uint64_t samples = ceil(logic.length * 8.0 / _channel_num);
-
-    if (_sample_count + samples < _total_sample_count)
+    if (_sample_count + samples < _total_sample_count) {
         _sample_count += samples;
-    else
+    } else {
+        len = ceil((_total_sample_count - _sample_count) * _channel_num / 8.0);
         _sample_count = _total_sample_count;
+    }
 
     while (_sample_count > _block_num * LeafBlockSamples) {
         uint8_t index0 = _block_num / RootScale;
@@ -243,9 +246,6 @@ void LogicSnapshot::append_cross_payload(
         }
         _block_num++;
     }
-
-    _src_ptr = logic.data;
-    uint64_t len = logic.length;
 
     // bit align
     while (((_ch_fraction != 0) || (_byte_fraction != 0)) && (len != 0)) {
@@ -378,10 +378,12 @@ void LogicSnapshot::append_split_payload(
     if (_sample_cnt[order] >= _total_sample_count)
         return;
 
-    if (_sample_cnt[order] + samples < _total_sample_count)
+    if (_sample_cnt[order] + samples < _total_sample_count) {
         _sample_cnt[order] += samples;
-    else
+    } else {
+        samples = _total_sample_count - _sample_cnt[order];
         _sample_cnt[order] = _total_sample_count;
+    }
 
     while (_sample_cnt[order] > _block_cnt[order] * LeafBlockSamples) {
         uint8_t index0 = _block_cnt[order] / RootScale;
@@ -882,6 +884,7 @@ bool LogicSnapshot::pattern_search(int64_t start, int64_t end, bool nxt, int64_t
     while(nxt ? index <= end : index >= start) {
         // get expacted and current pattern
         exp_index.clear();
+        cur_edge.clear();
         for(it_type iterator = pattern.begin();
             iterator != pattern.end(); iterator++) {
             uint16_t ch_index = iterator->first;
@@ -934,6 +937,7 @@ bool LogicSnapshot::pattern_search(int64_t start, int64_t end, bool nxt, int64_t
                   (nxt ? sub_index <= end : sub_index >= start)) {
                 // get expacted and current pattern
                 exp_index.clear();
+                cur_edge.clear();
                 for(it_type iterator = pattern.begin();
                     iterator != pattern.end(); iterator++) {
                     uint16_t ch_index = iterator->first;
@@ -1006,13 +1010,18 @@ bool LogicSnapshot::pattern_search(int64_t start, int64_t end, bool nxt, int64_t
                             cur_sample[ch_index] = get_sample(exp_index[seq], ch_index);
                             find_edge = get_pre_edge(exp_index[seq], cur_sample[ch_index], 1, ch_index);
                         }
-                        if (find_edge)
+                        if (find_edge) {
                             cur_sample[ch_index] = get_sample(exp_index[seq], ch_index);
-                        else
+                            if (iterator->second[cur_match_pos] == 'C')
+                                exp_sample[ch_index] = cur_sample[ch_index];
+                        } else
                             break;
                     }while(cur_sample[ch_index] != exp_sample[ch_index]);
                 }
-                seq++;
+                if (find_edge)
+                    seq++;
+                else
+                    break;
             }
             if (find_edge) {
                 if (nxt)
