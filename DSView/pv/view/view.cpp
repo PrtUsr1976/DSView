@@ -253,7 +253,7 @@ void View::update_sample(bool instant)
     BOOST_FOREACH(const boost::shared_ptr<pv::view::Signal> s, _session.get_signals()) {
         boost::shared_ptr<pv::view::DsoSignal> dsoSig;
         if (dsoSig = dynamic_pointer_cast<pv::view::DsoSignal>(s)) {
-            dsoSig->update_capture();
+            dsoSig->update_capture(instant);
             break;
         }
     }
@@ -578,7 +578,7 @@ void View::update_scroll()
 	} else {
 		horizontalScrollBar()->setRange(0, MaxScrollValue);
 		horizontalScrollBar()->setSliderPosition(
-            _offset * MaxScrollValue / length);
+            _offset * 1.0  / length * MaxScrollValue);
 	}
 
 	_updating_scroll = false;
@@ -824,7 +824,7 @@ void View::h_scroll_value_changed(int value)
         int64_t length = 0;
         int64_t offset = 0;
 		get_scroll_layout(length, offset);
-        _offset = floor(length * value / MaxScrollValue);
+        _offset = floor(value * 1.0 / MaxScrollValue * length);
 	}
 
     _offset = max(min(_offset, get_max_offset()), get_min_offset());
@@ -1127,33 +1127,6 @@ void View::reload()
 void View::repeat_show()
 {
     _viewbottom->update();
-}
-
-bool View::get_capture_status(bool &triggered, int &progress)
-{
-    uint64_t sample_limits = _session.cur_samplelimits();
-    sr_status status;
-    if (sr_status_get(_session.get_device()->dev_inst(), &status, SR_STATUS_TRIG_BEGIN, SR_STATUS_TRIG_END) == SR_OK){
-        triggered = status.trig_hit & 0x01;
-        const bool  captured_cnt_dec = status.trig_hit & 0x02;
-        uint64_t captured_cnt = status.trig_hit >> 2;
-        captured_cnt = ((uint64_t)status.captured_cnt0 +
-                       ((uint64_t)status.captured_cnt1 << 8) +
-                       ((uint64_t)status.captured_cnt2 << 16) +
-                       ((uint64_t)status.captured_cnt3 << 24) +
-                       (captured_cnt << 32));
-        if (_session.get_device()->dev_inst()->mode == DSO)
-            captured_cnt = captured_cnt * _session.get_signals().size() / _session.get_ch_num(SR_CHANNEL_DSO);
-        if (captured_cnt_dec)
-            progress = (sample_limits - captured_cnt) * 100.0 / sample_limits;
-        else
-            progress = captured_cnt * 100.0 / sample_limits;
-
-
-        return true;
-    }
-
-    return false;
 }
 
 void View::set_capture_status()
