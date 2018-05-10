@@ -96,12 +96,6 @@ static struct sr_config_info sr_config_info_data[] = {
         "Max Height", "Max Height", NULL},
 	{SR_CONF_FILTER, SR_T_CHAR, "filter",
         "Filter Targets", "Filter Targets", NULL},
-    {SR_CONF_VDIV, SR_T_RATIONAL_VOLT, "vdiv",
-        "Volts/div", "Volts/div", NULL},
-    {SR_CONF_VDIV, SR_T_RATIONAL_VOLT, "factor",
-        "Probe Factor", "Probe Factor", NULL},
-    {SR_CONF_COUPLING, SR_T_CHAR, "coupling",
-        "Coupling", "Coupling", NULL},
 	{SR_CONF_DATALOG, SR_T_BOOL, "datalog",
         "Datalog", "Datalog", NULL},
     {SR_CONF_OPERATION_MODE, SR_T_CHAR, "operation",
@@ -114,6 +108,19 @@ static struct sr_config_info sr_config_info_data[] = {
         "Threshold Level", "Threshold Level", NULL},
     {SR_CONF_VTH, SR_T_FLOAT, "threshold",
         "Threshold Level", "Threshold Level", NULL},
+
+    {SR_CONF_PROBE_COUPLING, SR_T_CHAR, "coupling",
+        "Coupling", "Coupling", NULL},
+    {SR_CONF_PROBE_VDIV, SR_T_RATIONAL_VOLT, "vdiv",
+        "Volts/div", "Volts/div", NULL},
+    {SR_CONF_PROBE_FACTOR, SR_T_UINT64, "factor",
+        "Probe Factor", "Probe Factor", NULL},
+    {SR_CONF_PROBE_MAP_UNIT, SR_T_CHAR, "munit",
+        "Map Unit", "Map Unit", NULL},
+    {SR_CONF_PROBE_MAP_MIN, SR_T_FLOAT, "MMIN",
+        "Map Min", "Map Min", NULL},
+    {SR_CONF_PROBE_MAP_MAX, SR_T_FLOAT, "MMAX",
+        "Map Max", "Map Max", NULL},
     {0, 0, NULL, NULL, NULL, NULL},
 };
 
@@ -245,7 +252,7 @@ SR_PRIV void sr_hw_cleanup_all(void)
 }
 
 /** A floating reference can be passed in for data. */
-SR_PRIV struct sr_config *sr_config_new(int key, GVariant *data)
+SR_API struct sr_config *sr_config_new(int key, GVariant *data)
 {
 	struct sr_config *src;
 
@@ -257,7 +264,7 @@ SR_PRIV struct sr_config *sr_config_new(int key, GVariant *data)
 	return src;
 }
 
-SR_PRIV void sr_config_free(struct sr_config *src)
+SR_API void sr_config_free(struct sr_config *src)
 {
 
 	if (!src || !src->data) {

@@ -46,6 +46,8 @@ Snapshot::Snapshot(int unit_size, uint64_t total_sample_count, unsigned int chan
     _last_ended(true)
 {
     assert(_unit_size > 0);
+    _unit_bytes = 1;
+    _unit_pitch = 0;
 }
 
 Snapshot::~Snapshot()
@@ -93,6 +95,26 @@ uint64_t Snapshot::get_sample_count() const
     return _sample_count;
 }
 
+uint64_t Snapshot::get_ring_start() const
+{
+    boost::lock_guard<boost::recursive_mutex> lock(_mutex);
+    if (_sample_count < _total_sample_count)
+        return 0;
+    else
+        return _ring_sample_count;
+}
+
+uint64_t Snapshot::get_ring_end() const
+{
+    boost::lock_guard<boost::recursive_mutex> lock(_mutex);
+    if (_sample_count == 0)
+        return 0;
+    else if (_ring_sample_count == 0)
+        return _total_sample_count - 1;
+    else
+        return _ring_sample_count - 1;
+}
+
 const void* Snapshot::get_data() const
 {
     return _data;
@@ -101,6 +123,11 @@ const void* Snapshot::get_data() const
 int Snapshot::unit_size() const
 {
     return _unit_size;
+}
+
+uint8_t Snapshot::get_unit_bytes() const
+{
+    return _unit_bytes;
 }
 
 unsigned int Snapshot::get_channel_num() const
