@@ -125,6 +125,14 @@
 #define bmSCOPE_SET 0x08
 #define bmSCOPE_CLR 0x08
 
+#define DSO_EN1_BIT		6
+#define DSO_EN0_BIT		5
+#define DSO_EN_COMB_BIT	4
+#define DSO_DC1_BIT		3
+#define DSO_ATT1_BIT	2
+#define DSO_DC0_BIT		1
+#define DSO_ATT0_BIT	0
+
 /*
  * for DSLogic device
  *
@@ -172,6 +180,15 @@
 #define DSCOPE20_DEFAULT_VGAIN5 0x7AD00
 #define DSCOPE20_DEFAULT_VGAIN6 0x48800
 #define DSCOPE20_DEFAULT_VGAIN7 0x12000
+
+#define DSCOPEC20_DEFAULT_VGAIN0 0x1C5C00
+#define DSCOPEC20_DEFAULT_VGAIN1 0x19EB00
+#define DSCOPEC20_DEFAULT_VGAIN2 0x16AE00
+#define DSCOPEC20_DEFAULT_VGAIN3 0x143D00
+#define DSCOPEC20_DEFAULT_VGAIN4 0xAFC00
+#define DSCOPEC20_DEFAULT_VGAIN5 0x7C000
+#define DSCOPEC20_DEFAULT_VGAIN6 0x54E00
+#define DSCOPEC20_DEFAULT_VGAIN7 0x2DD00
 
 #define CALI_VGAIN_RANGE 100
 #define CALI_VOFF_RANGE (1024-DSCOPE20_DEFAULT_TRANS)
@@ -255,6 +272,18 @@ static const struct DSL_profile supported_DSCope[] = {
      "DSCopeB20.fw",
      "DSCope20.bin",
      "DSCope20.bin",
+     DEV_CAPS_16BIT},
+
+    {0x2A0E, 0x0023, NULL, "DSCope C20", NULL,
+     "DSCopeC20.fw",
+     "DSCopeC20.bin",
+     "DSCopeC20.bin",
+     DEV_CAPS_16BIT},
+
+    {0x2A0E, 0x0024, NULL, "DSCope C20P", NULL,
+     "DSCopeC20P.fw",
+     "DSCopeC20.bin",
+     "DSCopeC20.bin",
      DEV_CAPS_16BIT},
 
     { 0, 0, 0, 0, 0, 0, 0, 0, 0 }
@@ -409,6 +438,7 @@ SR_PRIV int dsl_configure_probes(const struct sr_dev_inst *sdi);
 SR_PRIV uint64_t dsl_channel_depth(const struct sr_dev_inst *sdi);
 
 SR_PRIV int dsl_wr_reg(const struct sr_dev_inst *sdi, uint8_t addr, uint8_t value);
+SR_PRIV int dsl_wr_ext(const struct sr_dev_inst *sdi, uint8_t addr, uint8_t value);
 SR_PRIV int dsl_wr_dso(const struct sr_dev_inst *sdi, uint64_t cmd);
 SR_PRIV int dsl_wr_nvm(const struct sr_dev_inst *sdi, unsigned char *ctx, uint16_t addr, uint8_t len);
 SR_PRIV int dsl_rd_nvm(const struct sr_dev_inst *sdi, unsigned char *ctx, uint16_t addr, uint8_t len);

@@ -175,6 +175,7 @@ public:
     uint64_t get_cursor_samples(int index);
     QString get_cm_time(int index);
     QString get_cm_delta(int index1, int index2);
+    QString get_index_delta(uint64_t start, uint64_t end);
 
     void on_state_changed(bool stop);
 
@@ -182,11 +183,8 @@ public:
     int get_view_width();
     int get_view_height();
 
-    void update_sample(bool instant);
-
-    void set_sample_rate(uint64_t sample_rate, bool force = false);
-
-    void set_sample_limit(uint64_t sample_limit, bool force = false);
+    void update_hori_res();
+    double get_hori_res();
 
     QString get_measure(QString option);
 
@@ -211,6 +209,8 @@ signals:
     void update_device_list();
 
     void resize();
+
+    void auto_trig(int index);
 
 private:
     void get_scroll_layout(int64_t &length, int64_t &offset) const;

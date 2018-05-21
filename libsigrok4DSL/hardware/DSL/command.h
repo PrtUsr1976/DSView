@@ -45,6 +45,9 @@
 #define VTH_ADDR 0x78
 #define EEWP_ADDR 0x70
 #define COMB_ADDR 0x68
+#define EXT_I2CSEL 0x71
+#define FPGA_I2CADDR 0x21
+#define EXT_I2CADDR 0x50
 
 enum {
     DSL_CTL_FW_VERSION		= 0,
@@ -65,6 +68,15 @@ enum {
     DSL_CTL_I2C_DSO			= 13,
     DSL_CTL_I2C_REG			= 14,
     DSL_CTL_DSO_MEASURE		= 15,
+
+    DSL_CTL_DSO_EN0			= 16,
+    DSL_CTL_DSO_DC0			= 17,
+    DSL_CTL_DSO_ATT0		= 18,
+    DSL_CTL_DSO_EN1			= 19,
+    DSL_CTL_DSO_DC1			= 20,
+    DSL_CTL_DSO_ATT1		= 21,
+
+    DSL_CTL_AWG_WR			= 22,
 };
 
 #pragma pack(push, 1) // byte align
