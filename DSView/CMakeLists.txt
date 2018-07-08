@@ -106,7 +106,7 @@ set(DS_DESCRIPTION "A GUI for instruments of DreamSourceLab")
 
 set(DS_VERSION_MAJOR 0)
 set(DS_VERSION_MINOR 9)
-set(DS_VERSION_MICRO 8)
+set(DS_VERSION_MICRO 9)
 set(DS_VERSION_STRING
 	${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO}
 )
@@ -205,6 +205,7 @@ set(DSView_SOURCES
     pv/dialogs/shadow.cpp 
     pv/dialogs/dsdialog.cpp
     pv/dialogs/interval.cpp
+    pv/prop/binding/probeoptions.cpp
 )
 
 set(DSView_HEADERS
