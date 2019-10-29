@@ -143,10 +143,20 @@ bool StoreSession::save_start(QString session_file)
 
     const QString DIR_KEY("SavePath");
     QSettings settings(QApplication::organizationName(), QApplication::applicationName());
+    QString default_name = settings.value(DIR_KEY).toString() + "/" + _session.get_device()->name() + "-";
+    for (const GSList *l = _session.get_device()->get_dev_mode_list();
+         l; l = l->next) {
+        const sr_dev_mode *mode = (const sr_dev_mode *)l->data;
+        if (_session.get_device()->dev_inst()->mode == mode->mode) {
+            default_name += mode->acronym;
+            break;
+        }
+    }
+    default_name += _session.get_session_time().toString("-yyMMdd-hhmmss");
 
     // Show the dialog
     _file_name = QFileDialog::getSaveFileName(
-                    NULL, tr("Save File"), settings.value(DIR_KEY).toString(),
+                    NULL, tr("Save File"), default_name,
                     tr("DSView Data (*.dsl)"));
 
     if (!_file_name.isEmpty()) {
@@ -154,7 +164,7 @@ bool StoreSession::save_start(QString session_file)
         if(f.suffix().compare("dsl"))
             _file_name.append(tr(".dsl"));
         QDir CurrentDir;
-        settings.setValue(DIR_KEY, CurrentDir.absoluteFilePath(_file_name));
+        settings.setValue(DIR_KEY, CurrentDir.filePath(_file_name));
 
         QString meta_file = meta_gen(snapshot);
     #ifdef ENABLE_DECODE
@@ -355,7 +365,7 @@ QString StoreSession::meta_gen(boost::shared_ptr<data::Snapshot> snapshot)
         fprintf(meta, "total blocks = %d\n", logic_snapshot->get_block_num());
     }
 
-    s = sr_samplerate_string(_session.cur_samplerate());
+    s = sr_samplerate_string(_session.cur_snap_samplerate());
     fprintf(meta, "samplerate = %s\n", s);
 
     if (sdi->mode == DSO) {
@@ -384,7 +394,7 @@ QString StoreSession::meta_gen(boost::shared_ptr<data::Snapshot> snapshot)
             g_variant_unref(gvar);
         }
     } else if (sdi->mode == LOGIC) {
-        fprintf(meta, "trigger time = %lld\n", _session.get_trigger_time().toMSecsSinceEpoch());
+        fprintf(meta, "trigger time = %lld\n", _session.get_session_time().toMSecsSinceEpoch());
     } else if (sdi->mode == ANALOG) {
         shared_ptr<data::AnalogSnapshot> analog_snapshot;
         if ((analog_snapshot = dynamic_pointer_cast<data::AnalogSnapshot>(snapshot))) {
@@ -502,6 +512,16 @@ bool StoreSession::export_start()
 
     const QString DIR_KEY("ExportPath");
     QSettings settings(QApplication::organizationName(), QApplication::applicationName());
+    QString default_name = settings.value(DIR_KEY).toString() + "/" + _session.get_device()->name() + "-";
+    for (const GSList *l = _session.get_device()->get_dev_mode_list();
+         l; l = l->next) {
+        const sr_dev_mode *mode = (const sr_dev_mode *)l->data;
+        if (_session.get_device()->dev_inst()->mode == mode->mode) {
+            default_name += mode->acronym;
+            break;
+        }
+    }
+    default_name += _session.get_session_time().toString("-yyMMdd-hhmmss");
 
     // Show the dialog
     QList<QString> supportedFormats = getSuportedExportFormats();
@@ -512,7 +532,7 @@ bool StoreSession::export_start()
             filter.append(";;");
     }
     _file_name = QFileDialog::getSaveFileName(
-                NULL, tr("Export Data"), settings.value(DIR_KEY).toString(),filter,&filter);
+                NULL, tr("Export Data"), default_name,filter,&filter);
     if (!_file_name.isEmpty()) {
         QFileInfo f(_file_name);
         QStringList list = filter.split('.').last().split(')');
@@ -520,7 +540,7 @@ bool StoreSession::export_start()
         if(f.suffix().compare(_suffix))
             _file_name += tr(".") + _suffix;
         QDir CurrentDir;
-        settings.setValue(DIR_KEY, CurrentDir.absoluteFilePath(_file_name));
+        settings.setValue(DIR_KEY, CurrentDir.filePath(_file_name));
 
         const struct sr_output_module** supportedModules = sr_output_list();
         while(*supportedModules){
@@ -590,7 +610,7 @@ void StoreSession::export_proc(shared_ptr<data::Snapshot> snapshot)
     struct sr_datafeed_meta meta;
     struct sr_config *src;
     src = sr_config_new(SR_CONF_SAMPLERATE,
-            g_variant_new_uint64(_session.cur_samplerate()));
+            g_variant_new_uint64(_session.cur_snap_samplerate()));
     meta.config = g_slist_append(NULL, src);
     src = sr_config_new(SR_CONF_LIMIT_SAMPLES,
             g_variant_new_uint64(snapshot->get_sample_count()));

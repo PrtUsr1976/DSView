@@ -150,12 +150,16 @@ public:
 	capture_state get_capture_state() const;
 
     uint64_t cur_samplerate() const;
+    uint64_t cur_snap_samplerate() const;
     uint64_t cur_samplelimits() const;
     double cur_sampletime() const;
-    void set_cur_samplerate(uint64_t samplerate);
+    double cur_snap_sampletime() const;
+    double cur_view_time() const;
+
+    void set_cur_snap_samplerate(uint64_t samplerate);
     void set_cur_samplelimits(uint64_t samplelimits);
-    void set_trigger_time(QDateTime time);
-    QDateTime get_trigger_time() const;
+    void set_session_time(QDateTime time);
+    QDateTime get_session_time() const;
     uint64_t get_trigger_pos() const;
 
     void start_capture(bool instant,
@@ -250,9 +254,6 @@ public:
     uint64_t get_save_start() const;
     uint64_t get_save_end() const;
 
-    bool dso_feed() const;
-    void set_dso_feed(bool feed);
-
 private:
 	void set_capture_state(capture_state state);
 
@@ -304,7 +305,7 @@ private:
     mutable boost::mutex _sampling_mutex;
 	capture_state _capture_state;
     bool _instant;
-    uint64_t _cur_samplerate;
+    uint64_t _cur_snap_samplerate;
     uint64_t _cur_samplelimits;
 
     //mutable boost::mutex _signals_mutex;
@@ -342,7 +343,7 @@ private:
     bool _data_updated;
     int _data_auto_lock;
 
-    QDateTime _trigger_time;
+    QDateTime _session_time;
     uint64_t _trigger_pos;
     bool _trigger_flag;
     bool _hw_replied;
@@ -404,7 +405,7 @@ signals:
     void repeat_hold(int percent);
     void repeat_resume();
 
-    void cur_samplerate_changed();
+    void cur_snap_samplerate_changed();
 
     void update_capture();
 

@@ -58,7 +58,6 @@
 #include "dialogs/deviceoptions.h"
 #include "dialogs/storeprogress.h"
 #include "dialogs/waitingdialog.h"
-#include "dialogs/dsmessagebox.h"
 #include "dialogs/regionoptions.h"
 
 #include "toolbars/samplingbar.h"
@@ -86,6 +85,7 @@
 #include <stdarg.h>
 #include <glib.h>
 #include <list>
+#include <libusb.h>
 
 using boost::shared_ptr;
 using boost::dynamic_pointer_cast;
@@ -99,7 +99,8 @@ MainWindow::MainWindow(DeviceManager &device_manager,
 	QWidget *parent) :
     QMainWindow(parent),
     _device_manager(device_manager),
-    _session(device_manager)
+    _session(device_manager),
+    _msg(NULL)
 {
 	setup_ui();
 	if (open_file_name) {
@@ -275,7 +276,7 @@ void MainWindow::setup_ui()
     connect(&_session, SIGNAL(update_capture()), _view,
             SLOT(update_hori_res()), Qt::DirectConnection);
 
-    connect(&_session, SIGNAL(cur_samplerate_changed()), _measure_widget,
+    connect(&_session, SIGNAL(cur_snap_samplerate_changed()), _measure_widget,
             SLOT(cursor_update()));
     connect(_view, SIGNAL(cursor_update()), _measure_widget,
             SLOT(cursor_update()));
@@ -345,6 +346,9 @@ void MainWindow::session_error(
 void MainWindow::update_device_list()
 {
     assert(_sampling_bar);
+
+    if (_msg)
+        _msg->close();
 
     switchLanguage(_language);
     _session.stop_capture();
@@ -434,6 +438,29 @@ void MainWindow::update_device_list()
     _trigger_widget->init();
     _dso_trigger_widget->init();
 	_measure_widget->reload();
+
+    // USB device speed check
+    if (!selected_device->name().contains("virtual")) {
+        int usb_speed;
+        GVariant *gvar = selected_device->get_config(NULL, NULL, SR_CONF_USB_SPEED);
+        if (gvar != NULL) {
+            usb_speed = g_variant_get_int32(gvar);
+            g_variant_unref(gvar);
+        }
+
+        bool usb30_support = false;
+        gvar = selected_device->get_config(NULL, NULL, SR_CONF_USB30_SUPPORT);
+        if (gvar != NULL) {
+            usb30_support = g_variant_get_boolean(gvar);
+            g_variant_unref(gvar);
+
+            if (usb30_support && usb_speed == LIBUSB_SPEED_HIGH)
+                show_session_error(tr("Speed limited"), tr("This is a super-speed usb device(USB 3.0). "
+                                                           "Plug it into a USB 2.0 port will seriously affect its performance."
+                                                           "Please replug it into a USB 3.0 port."));
+        }
+    }
+
 }
 
 void MainWindow::reload()
@@ -464,11 +491,13 @@ void MainWindow::show_session_error(
 	const QString text, const QString info_text)
 {
     dialogs::DSMessageBox msg(this);
+    _msg = &msg;
     msg.mBox()->setText(text);
     msg.mBox()->setInformativeText(info_text);
     msg.mBox()->setStandardButtons(QMessageBox::Ok);
     msg.mBox()->setIcon(QMessageBox::Warning);
 	msg.exec();
+    _msg = NULL;
 }
 
 void MainWindow::device_attach()
@@ -785,6 +814,7 @@ void MainWindow::on_screenShot()
 {
     const QString DIR_KEY("ScreenShotPath");
     QSettings settings(QApplication::organizationName(), QApplication::applicationName());
+    QString default_name = settings.value(DIR_KEY).toString() + "/DSView" + QDateTime::currentDateTime().toString("-yyMMdd-hhmmss");
     QPixmap pixmap;
     QDesktopWidget *desktop = QApplication::desktop();
     pixmap = QPixmap::grabWindow(desktop->winId(), parentWidget()->pos().x(), parentWidget()->pos().y(),
@@ -792,12 +822,12 @@ void MainWindow::on_screenShot()
     QString format = "png";
 
     QString fileName = QFileDialog::getSaveFileName(this,
-                       tr("Save As"),settings.value(DIR_KEY).toString(),
+                       tr("Save As"), default_name,
                        tr("%1 Files (*.%2);;All Files (*)")
                        .arg(format.toUpper()).arg(format));
     if (!fileName.isEmpty()) {
         QDir CurrentDir;
-        settings.setValue(DIR_KEY, CurrentDir.absoluteFilePath(fileName));
+        settings.setValue(DIR_KEY, CurrentDir.filePath(fileName));
         pixmap.save(fileName, format.toLatin1());
     }
 }
@@ -877,7 +907,7 @@ bool MainWindow::load_session_json(QJsonDocument json, bool file_dev)
     // check language
     if (sessionObj.contains("Language")) {
         switchLanguage(sessionObj["Language"].toInt());
-    } else {
+    } else if (sessionObj.contains("Operation Mode")) {
         bool language_matched = _session.get_device()->set_config(NULL, NULL, SR_CONF_OPERATION_MODE,
                                           g_variant_new_string(sessionObj["Operation Mode"].toString().toUtf8()));
         if (!language_matched) {

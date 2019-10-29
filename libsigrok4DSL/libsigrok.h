@@ -801,6 +801,8 @@ enum {
 	SR_CONF_CAPTURE_RATIO,
 
     /** */
+    SR_CONF_USB_SPEED,
+    SR_CONF_USB30_SUPPORT,
     SR_CONF_DEVICE_MODE,
     SR_CONF_INSTANT,
     SR_CONF_STATUS,
@@ -1152,6 +1154,7 @@ struct sr_dev_mode {
     int mode;
     char *name;
     char *name_cn;
+    char *acronym;
     char *icon;
 };
 
