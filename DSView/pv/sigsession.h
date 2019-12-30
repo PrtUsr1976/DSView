@@ -102,7 +102,7 @@ private:
     static const int RepeatHoldDiv = 20;
 
 public:
-    static const int ViewTime = 50;
+    static const int FeedInterval = 50;
     static const int WaitShowTime = 500;
 
 public:
@@ -253,6 +253,8 @@ public:
     void set_save_end(uint64_t end);
     uint64_t get_save_start() const;
     uint64_t get_save_end() const;
+    bool get_saving() const;
+    void set_saving(bool saving);
 
 private:
 	void set_capture_state(capture_state state);
@@ -337,7 +339,7 @@ private:
     bool _hot_attach;
     bool _hot_detach;
 
-    QTimer _view_timer;
+    QTimer _feed_timer;
     int    _noData_cnt;
     bool _data_lock;
     bool _data_updated;
@@ -360,6 +362,7 @@ private:
 
     uint64_t _save_start;
     uint64_t _save_end;
+    bool _saving;
 
     bool _dso_feed;
 
@@ -413,6 +416,7 @@ public slots:
     void reload();
     void refresh(int holdtime);
     void stop_capture();
+    void check_update();
     // repeat
     void set_repeating(bool repeat);
     void set_map_zoom(int index);
@@ -422,7 +426,6 @@ public slots:
 private slots:
     void data_lock();
     void data_unlock();
-    void check_update();
     void nodata_timeout();
     void repeat_update();
 
