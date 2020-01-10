@@ -77,6 +77,7 @@ const QColor View::Blue = QColor(17, 133, 209,  255);
 const QColor View::Green = QColor(0, 153, 37, 255);
 const QColor View::Purple = QColor(109, 50, 156, 255);
 const QColor View::LightBlue = QColor(17, 133, 209, 200);
+const QColor View::LightRed = QColor(213, 15, 37, 200);
 
 
 View::View(SigSession &session, pv::toolbars::SamplingBar *sampling_bar, QWidget *parent) :
@@ -206,7 +207,7 @@ View::View(SigSession &session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     fore.setAlpha(View::BackAlpha);
 
     _show_trig_cursor = false;
-    _trig_cursor = new Cursor(*this, View::Red, 0);
+    _trig_cursor = new Cursor(*this, View::LightRed, 0);
     _show_search_cursor = false;
     _search_pos = 0;
     _search_cursor = new Cursor(*this, fore, _search_pos);
@@ -293,8 +294,9 @@ void View::update_hori_res()
     }
 }
 
-void View::zoom(double steps, int offset)
+bool View::zoom(double steps, int offset)
 {
+    bool ret = true;
     _preScale = _scale;
     _preOffset = _offset;
 
@@ -304,7 +306,7 @@ void View::zoom(double steps, int offset)
     } else {
         if (_session.get_capture_state() == SigSession::Running &&
             _session.get_instant())
-            return;
+            return ret;
 
         double hori_res = -1;
         if(steps > 0.5)
@@ -315,6 +317,8 @@ void View::zoom(double steps, int offset)
         if (hori_res > 0) {
             const double scale = _session.cur_view_time() / get_view_width();
             _scale = max(min(scale, _maxscale), _minscale);
+        } else {
+            ret = false;
         }
     }
 
@@ -327,6 +331,8 @@ void View::zoom(double steps, int offset)
         viewport_update();
         update_scroll();
     }
+
+    return ret;
 }
 
 void View::timebase_changed()
@@ -816,6 +822,7 @@ bool View::viewportEvent(QEvent *e)
 	case QEvent::MouseButtonDblClick:
 	case QEvent::MouseMove:
 	case QEvent::Wheel:
+    case QEvent::Gesture:
 		return false;
 
 	default:

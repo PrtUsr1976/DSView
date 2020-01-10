@@ -101,6 +101,7 @@ public:
     static const QColor Green;
     static const QColor Purple;
     static const QColor LightBlue;
+    static const QColor LightRed;
 
 public:
     explicit View(SigSession &session, pv::toolbars::SamplingBar *sampling_bar, QWidget *parent = 0);
@@ -130,7 +131,7 @@ public:
     void capture_init();
 
 	void zoom(double steps);
-	void zoom(double steps, int offset);
+    bool zoom(double steps, int offset);
 
 	/**
 	 * Sets the scale and offset.
