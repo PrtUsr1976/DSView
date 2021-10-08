@@ -52,7 +52,7 @@ public:
 private:
 	const srd_decoder *_decoder;
 	const srd_decoder_annotation_row *_row;
-    int _order;
+    int _order; 
 };
 
 } // decode
