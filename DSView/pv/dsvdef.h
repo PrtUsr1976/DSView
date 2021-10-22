@@ -21,8 +21,12 @@
  */
 
 #pragma once
- 
-#define DESTROY_OBJECT(p) if ((p)){delete (p); p = NULL;}
+
+class QWidget;
+
+#define DESTROY_OBJECT(p) if((p)){delete (p); p = NULL;} 
+#define DESTROY_QT_OBJECT(p) if((p)){((p))->deleteLater(); p = NULL;}
+#define DESTROY_QT_LATER(p) ((p))->deleteLater();
 
 namespace DecoderDataFormat
 {
@@ -36,4 +40,11 @@ namespace DecoderDataFormat
     };
 
     int Parse(const char *name);       
+}
+
+namespace app
+{
+    QWidget* get_app_window_instance(QWidget *ins, bool bSet);
+
+    bool is_app_top_window(QWidget* w);
 }
