@@ -53,7 +53,6 @@ void* DevInst::get_id()
 void DevInst::use(SigSession *owner)
 {
 	assert(owner);
-	assert(!_owner);
 	_owner = owner;
 }
 
@@ -204,14 +203,19 @@ void DevInst::run()
 	sr_session_run();
 }
 
+void DevInst::stop()
+{
+ 	sr_session_stop();
+} 
+
 bool DevInst::is_usable()
 {
     return _usable;
 }
 
 void DevInst::destroy(){
-	release();
-    delete this;
+	release(); 
+	//delete this;  //do not to destroy
 }
 
 } // device
