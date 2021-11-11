@@ -30,6 +30,7 @@
 #include <QDebug>
 #include <QLabel>
 #include <QAbstractItemView>
+#include <math.h>
 
 #include "../devicemanager.h"
 #include "../device/devinst.h"
@@ -338,11 +339,14 @@ void SamplingBar::zero_adj()
         if ((dsoSig = dynamic_cast<view::DsoSignal*>(s)))
             dsoSig->set_enable(true);
     }
+    
     const int index_back = _sample_count.currentIndex();
     int i = 0;
+
     for (i = 0; i < _sample_count.count(); i++)
         if (_sample_count.itemData(i).value<uint64_t>() == ZeroTimeBase)
             break;
+
     _sample_count.setCurrentIndex(i);
     commit_hori_res();
 
@@ -721,8 +725,6 @@ double SamplingBar::get_hori_res()
 double SamplingBar::hori_knob(int dir)
 {
     double hori_res = -1;
-    disconnect(&_sample_count, SIGNAL(currentIndexChanged(int)),
-        this, SLOT(on_samplecount_sel(int)));
 
     if (0 == dir) {
         hori_res = commit_hori_res();
@@ -733,6 +735,9 @@ double SamplingBar::hori_knob(int dir)
         _sample_count.setCurrentIndex(_sample_count.currentIndex() + 1);
         hori_res = commit_hori_res();
     }
+
+    disconnect(&_sample_count, SIGNAL(currentIndexChanged(int)),
+        this, SLOT(on_samplecount_sel(int)));
 
     connect(&_sample_count, SIGNAL(currentIndexChanged(int)),
         this, SLOT(on_samplecount_sel(int)));
@@ -814,6 +819,7 @@ void SamplingBar::commit_settings()
     }
 }
 
+//start or stop capture
 void SamplingBar::on_run_stop()
 {
     if (get_sampling() || _session->isRepeating()) {
@@ -886,14 +892,16 @@ void SamplingBar::on_instant_stop()
 
         if (dev_inst->dev_inst()->mode == DSO) {
             GVariant* gvar = dev_inst->get_config(NULL, NULL, SR_CONF_ZERO);
+
             if (gvar != NULL) {
                 bool zero = g_variant_get_boolean(gvar);
                 g_variant_unref(gvar);
+
                 if (zero) {
                     dialogs::DSMessageBox msg(this);
                     msg.mBox()->setText(tr("Auto Calibration"));
                     msg.mBox()->setInformativeText(tr("Auto Calibration program will be started. Don't connect any probes. It can take a while!"));
-                    //msg.mBox()->setStandardButtons(QMessageBox::Ok);
+                  
                     msg.mBox()->addButton(tr("Ok"), QMessageBox::AcceptRole);
                     msg.mBox()->addButton(tr("Skip"), QMessageBox::RejectRole);
                     msg.mBox()->setIcon(QMessageBox::Warning);
