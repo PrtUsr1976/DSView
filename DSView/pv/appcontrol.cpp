@@ -25,10 +25,13 @@
 
 #include <libsigrok4DSL/libsigrok.h>
 #include <libsigrokdecode4DSL/libsigrokdecode.h>
+#include <QDir>
+#include <QCoreApplication>
 
 #include "devicemanager.h"
 #include "sigsession.h"
 #include "dsvdef.h"
+#include "config/appconfig.h"
 
 AppControl::AppControl()
 {
@@ -69,13 +72,17 @@ bool AppControl::Init()
     {
         m_error = "DSView run ERROR: libsigrok init failed.";
         return false;
-    }
+    } 
 
-   // const char *decoderScriptDir = "/home/lala/tmpdir/any";
-    const char * decoderScriptDir = NULL;
+    QString resdir = GetResourceDir();
+	sr_set_firmware_resource_dir(resdir.toUtf8());
+    
+    QString dir = GetAppDataDir() + "/decoders";
+    char path[256] = {0};
+    strcpy(path, dir.toUtf8().data());
 
     // Initialise libsigrokdecode
-    if (srd_init(decoderScriptDir) != SRD_OK)
+    if (srd_init(path) != SRD_OK)
     {
         m_error = "ERROR: libsigrokdecode init failed.";
         return false;

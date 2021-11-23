@@ -39,6 +39,12 @@
 #include <QScreen>
 #include <QApplication>
 #include <QStandardPaths>
+#include <QScreen>
+#include <QTimer>
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+#include <QGuiApplication>
+#endif
 
 #include "mainwindow.h"
 
@@ -81,11 +87,10 @@
 #include <stdarg.h>
 #include <glib.h>
 #include <list>
-#include <libusb.h>
-#include "../ui/msgbox.h"
+#include "ui/msgbox.h"
 #include "config/appconfig.h"
 #include "appcontrol.h"
-#include "../dsvdef.h"
+#include "dsvdef.h"
   
 
 namespace pv {
@@ -232,10 +237,7 @@ void MainWindow::setup_ui()
   
     // UI initial
     _measure_widget->add_dist_measure();
-
-    // update device
-    update_device_list();
-    
+ 
     _session->start_hotplug_work();
 
     retranslateUi();
@@ -281,7 +283,6 @@ void MainWindow::setup_ui()
     connect(_file_bar, SIGNAL(sig_store_session(QString)), this, SLOT(on_store_session(QString)));
 
     //logobar
-    connect(_logo_bar, SIGNAL(sig_setLanguage(int)), this, SLOT(on_setLanguage(int)));
     connect(_logo_bar, SIGNAL(sig_open_doc()), this, SLOT(on_open_doc()));
 
 
@@ -297,6 +298,11 @@ void MainWindow::setup_ui()
     connect(_sampling_bar, SIGNAL(sig_show_calibration()), _view, SLOT(show_calibration()));
 
     connect(_dso_trigger_widget, SIGNAL(set_trig_pos(int)), _view, SLOT(set_trig_pos(int))); 
+
+    _logo_bar->set_mainform_callback(this);
+
+    //delay to update device list
+    QTimer::singleShot(200, this, SLOT(update_device_list()));
 }
 
 
@@ -392,12 +398,8 @@ void MainWindow::update_device_list()
     } else {
         _file_bar->set_settings_en(false);
         _logo_bar->dsl_connected(false);
-        #ifdef Q_OS_LINUX
-            QDir dir(DS_RES_PATH);
-        #else
-            QDir dir(QCoreApplication::applicationDirPath());
-            assert(dir.cd("res"));
-        #endif
+
+        QDir dir(GetResourceDir());
         if (dir.exists()) {
             QString str = dir.absolutePath() + "/";
             QString ses_name = str +
@@ -456,8 +458,6 @@ void MainWindow::on_load_file(QString file_name)
     } catch(QString e) {
         show_error(tr("Failed to load ") + file_name);
         _session->set_default_device();
-        update_device_list();
-        return;
     }
 
     update_device_list();
@@ -867,7 +867,14 @@ void MainWindow::on_screenShot()
 {
     AppConfig &app = AppConfig::Instance();     
     QString default_name = app._userHistory.screenShotPath + "/DSView" + QDateTime::currentDateTime().toString("-yyMMdd-hhmmss");
-    QPixmap pixmap = QPixmap::grabWindow(winId()); 
+
+#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+    QScreen *scr = QGuiApplication::primaryScreen();
+    QPixmap pixmap = scr->grabWindow(winId());
+#else
+    QPixmap pixmap = QPixmap::grabWindow(winId());
+#endif
+
     QString format = "png";
 
     QString fileName = QFileDialog::getSaveFileName(
@@ -1383,11 +1390,7 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
     }
     return false;
 }
-
- void MainWindow::on_setLanguage(int language)
- {
-     switchLanguage(language);
- }
+ 
  
 void MainWindow::switchLanguage(int language)
 {
@@ -1402,7 +1405,7 @@ void MainWindow::switchLanguage(int language)
         app.SaveFrame();
     }
 
-    if (language != QLocale::English)
+    if (language == LAN_CN)
     {
         _qtTrans.load(":/qt_" + QString::number(language));
         qApp->installTranslator(&_qtTrans);
@@ -1452,13 +1455,8 @@ void MainWindow::on_open_doc(){
 }
 
 void MainWindow::openDoc()
-{
-    #ifndef Q_OS_LINUX
-    QDir dir(QCoreApplication::applicationDirPath());
-    #else
-    QDir dir(DS_RES_PATH);
-    dir.cdUp();
-    #endif
+{ 
+    QDir dir(GetAppDataDir());
     AppConfig &app = AppConfig::Instance(); 
     int lan = app._frameOptions.language;
     QDesktopServices::openUrl(

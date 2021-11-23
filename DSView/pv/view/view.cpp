@@ -42,11 +42,11 @@
 #include "analogsignal.h"
 
 #include "../device/devinst.h"
-#include "pv/sigsession.h"
-#include "pv/data/logic.h"
-#include "pv/data/logicsnapshot.h"
-#include "pv/dialogs/calibration.h"
-#include "pv/dialogs/lissajousoptions.h"
+#include "../sigsession.h"
+#include "../data/logic.h"
+#include "../data/logicsnapshot.h"
+#include "../dialogs/calibration.h"
+#include "../dialogs/lissajousoptions.h"
 
 
 using namespace std;
@@ -922,12 +922,11 @@ void View::data_updated()
 
 void View::update_margins()
 {
-    _ruler->setGeometry(_viewcenter->x(), 0,
-        get_view_width(), _viewcenter->y());
-    _header->setGeometry(0, _viewcenter->y(),
-        _viewcenter->x(), _viewcenter->height());
-    _devmode->setGeometry(0, 0,
-        _viewcenter->x(), _viewcenter->y());
+    _ruler->setGeometry(_viewcenter->x(), 0,  get_view_width(), _viewcenter->y());
+
+    _header->setGeometry(0, _viewcenter->y(), _viewcenter->x(), _viewcenter->height());
+
+    _devmode->setGeometry(0, 0, _viewcenter->x(), _viewcenter->y());
 }
 
 void View::header_updated()

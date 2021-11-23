@@ -27,7 +27,7 @@
 #include <QDoubleSpinBox>
 
 #include "dsmessagebox.h"
-#include <pv/prop/property.h>
+#include "../prop/property.h"
 #include "../dsvdef.h"
 
 using namespace boost;
@@ -391,7 +391,7 @@ void DeviceOptions::analog_channel_check()
         }
     }
     dynamic_widget(_dynamic_layout);
-    _dynamic_box->setVisible(_dynamic_box->title() != NULL);
+    _dynamic_box->setVisible(_dynamic_box->title() != "");
 }
 
 void DeviceOptions::channel_enable()
