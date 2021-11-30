@@ -386,4 +386,10 @@ SRD_API GSList *srd_searchpaths_get(void)
 	return paths;
 }
 
+//set python home directory
+SRD_API void srd_set_python_home(const wchar_t *path)
+{
+	Py_SetPythonHome((wchar_t*)path);
+}
+
 /** @} */

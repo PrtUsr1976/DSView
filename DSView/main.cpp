@@ -38,9 +38,15 @@
 #include "config.h"
 #include "pv/appcontrol.h"
 
+#ifdef _WIN32
+#include <windows.h>
+#endif
+
+//#include <libsigrok4DSL/libsigrok.h>
+
 void usage()
 {
-	fprintf(stdout,
+	printf(
 		"Usage:\n"
 		"  %s [OPTION…] [FILE] — %s\n"
 		"\n"
@@ -54,10 +60,13 @@ void usage()
 
 int main(int argc, char *argv[])
 {  
+   // sr_test_usb_api();return 0;
+	 
 	int ret = 0; 
 	const char *open_file = NULL;
  
     #if QT_VERSION >= QT_VERSION_CHECK(5,6,0)
+		//On Windows, need to compile with the QT5 version of the library, which makes the interface slightly larger.
         QApplication::setAttribute(Qt::AA_EnableHighDpiScaling);
         QApplication::setAttribute(Qt::AA_UseHighDpiPixmaps);
     #endif // QT_VERSION
@@ -128,7 +137,7 @@ int main(int argc, char *argv[])
 
 		case 'V':
 			// Print version info
-			fprintf(stdout, "%s %s\n", DS_TITLE, DS_VERSION_STRING);
+			printf("%s %s\n", DS_TITLE, DS_VERSION_STRING);
 			return 0;
 
 		case 'h':
@@ -139,10 +148,11 @@ int main(int argc, char *argv[])
 	}
 
     if (argcFinal - optind > 1) {
-		fprintf(stderr, "Only one file can be openened.\n");
+		printf("Only one file can be openened.\n");
 		return 1;
     } else if (argcFinal - optind == 1){
         open_file = argvFinal[argcFinal - 1];
+		control->_open_file_name = open_file;
 	}
 
 	
@@ -154,18 +164,19 @@ int main(int argc, char *argv[])
 
 	//init core
 	if (!control->Init()){
-        fprintf(stderr, "init error!");
+        printf("init error!");
         qDebug() << control->GetLastError();
 		return 1;
 	}
 
 	try
-	{  
-	   control->Start();
-	   
+	{   
+		control->Start();
+		
 		// Initialise the main frame
         pv::MainFrame w;
 		w.show(); 
+ 
 		w.readSettings();
 		 
 		//to show the dailog for open help document
@@ -178,7 +189,7 @@ int main(int argc, char *argv[])
 	}
 	catch (const std::exception &e)
 	{
-        fprintf(stderr, "main() catch a except!");
+        printf("main() catch a except!");
 		const char *exstr = e.what();
 		qDebug() << exstr;
 	}

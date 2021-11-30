@@ -23,6 +23,7 @@
 
 #include <libsigrokdecode4DSL/libsigrokdecode.h>
 
+
 #include "sigsession.h"
 #include "mainwindow.h"
 #include "devicemanager.h"
@@ -60,8 +61,7 @@
  
 #include "data/decode/decoderstatus.h"
 #include "dsvdef.h"
-
-  
+ 
 namespace pv {
 
 // TODO: This should not be necessary
@@ -418,6 +418,8 @@ void SigSession::start_capture(bool instant)
     }
     assert(_dev_inst->dev_inst());
 
+    qDebug()<<"start capture, device title:"<<_dev_inst->format_device_title();
+
     if (!_dev_inst->is_usable()) {
         _error = Hw_err;
         _callback->session_error();
@@ -431,7 +433,6 @@ void SigSession::start_capture(bool instant)
     // reset measure of dso signal
     for(auto &s : _signals)
     {
-        assert(s);
         view::DsoSignal *dsoSig = NULL;
         if ((dsoSig = dynamic_cast<view::DsoSignal*>(s)))
             dsoSig->set_mValid(false);
@@ -465,6 +466,10 @@ void SigSession::start_capture(bool instant)
     if (_sampling_thread.joinable()){
         _sampling_thread.join();
     } 
+
+    if (sr_check_session_start_before() != 0){
+        assert(false);
+    }
     _sampling_thread  = std::thread(&SigSession::sample_thread_proc, this, _dev_inst);
 }
 
@@ -483,6 +488,7 @@ void SigSession::sample_thread_proc(DevInst *dev_inst)
 
     receive_data(0);
     set_capture_state(Running);
+     //session loop
     dev_inst->run();
     set_capture_state(Stopped);
 
@@ -1252,13 +1258,17 @@ void SigSession::register_hotplug_callback()
 {
     int ret;
 
-    ret = libusb_hotplug_register_callback(NULL, (libusb_hotplug_event)(LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED |
-                                           LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT),
-                                           (libusb_hotplug_flag)LIBUSB_HOTPLUG_ENUMERATE, 0x2A0E, LIBUSB_HOTPLUG_MATCH_ANY,
-                                           LIBUSB_HOTPLUG_MATCH_ANY, hotplug_callback, NULL,
+    ret = libusb_hotplug_register_callback(NULL,
+                                           (libusb_hotplug_event)(LIBUSB_HOTPLUG_EVENT_DEVICE_ARRIVED | LIBUSB_HOTPLUG_EVENT_DEVICE_LEFT),
+                                           (libusb_hotplug_flag)LIBUSB_HOTPLUG_ENUMERATE,
+                                           0x2A0E,
+                                           LIBUSB_HOTPLUG_MATCH_ANY,
+                                           LIBUSB_HOTPLUG_MATCH_ANY, 
+                                           hotplug_callback,
+                                           NULL,
                                            &_hotplug_handle);
     if (LIBUSB_SUCCESS != ret){
-    qDebug() << "Error creating a hotplug callback\n";
+        qDebug() << "Error creating a hotplug callback,code:"<<ret;
     }
 }
 

@@ -27,6 +27,7 @@
 #include <libsigrokdecode4DSL/libsigrokdecode.h>
 #include <QDir>
 #include <QCoreApplication>
+#include <QDebug>
 
 #include "devicemanager.h"
 #include "sigsession.h"
@@ -75,10 +76,23 @@ bool AppControl::Init()
     } 
 
     QString resdir = GetResourceDir();
-	sr_set_firmware_resource_dir(resdir.toUtf8());
+	sr_set_firmware_resource_dir(resdir.toUtf8().data());
+
+     
+
+#ifdef _WIN32
+    //able run debug with qtcreator
+    QString pythonHome = "c:/python";
+    QDir pydir;
+    if (pydir.exists(pythonHome)){
+        const wchar_t *pyhome = reinterpret_cast<const wchar_t*>(pythonHome.utf16());
+        srd_set_python_home(pyhome);
+    }
+  
+#endif
     
-    QString dir = GetAppDataDir() + "/decoders";
     char path[256] = {0};
+    QString dir = GetAppDataDir() + "/decoders";   
     strcpy(path, dir.toUtf8().data());
 
     // Initialise libsigrokdecode

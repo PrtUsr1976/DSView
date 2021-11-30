@@ -22,9 +22,7 @@
 
 #ifndef DSVIEW_PV_SIGSESSION_H
 #define DSVIEW_PV_SIGSESSION_H
-
-#include <libsigrok4DSL/libsigrok.h>
-   
+ 
 #include <set>
 #include <string>
 #include <vector>
@@ -39,8 +37,11 @@
 #include "interface/icallbacks.h"
 #include "dstimer.h"
 
+#include <libsigrok4DSL/libsigrok.h>
+
 struct srd_decoder;
 struct srd_channel;
+ 
 
 class DecoderStatus;
 
@@ -320,7 +321,7 @@ private:
     // thread for hotplug
     void hotplug_proc();
 
-    static int hotplug_callback(struct libusb_context *ctx, struct libusb_device *dev,
+    static LIBUSB_CALL int hotplug_callback(struct libusb_context *ctx, struct libusb_device *dev,
                                 libusb_hotplug_event event, void *user_data);
 
 public:
@@ -410,7 +411,7 @@ private:
     bool        _bClose;
 
     ISessionCallback *_callback;
-
+   
 private:
 	// TODO: This should not be necessary. Multiple concurrent
 	// sessions should should be supported and it should be
