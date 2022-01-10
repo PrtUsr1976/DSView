@@ -41,22 +41,22 @@
 namespace DecoderDataFormat
 {
       int Parse(const char *name){
-        if (strcmp(name, "ascii") == 0){
-            return (int)ascii;
-        }
         if (strcmp(name, "dec") == 0){
             return (int)dec;
         }
-         if (strcmp(name, "hex") == 0){
+        if (strcmp(name, "hex") == 0){
             return (int)hex;
         }
-         if (strcmp(name, "oct") == 0){
+        if (strcmp(name, "oct") == 0){
             return (int)oct;
         }
-         if (strcmp(name, "bin") == 0){
+        if (strcmp(name, "bin") == 0){
             return (int)bin;
         }
-        return (int)ascii;
+        if (strcmp(name, "ascii") == 0){
+            return (int)ascii;
+        }
+        return (int)hex;
     }
 }
 

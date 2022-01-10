@@ -49,11 +49,11 @@ namespace DecoderDataFormat
 {
     enum _data_format
     {
-        ascii = 0,
-        dec,
-        hex,
-        oct,
-        bin
+        hex=0,
+        dec=1,       
+        oct=2,
+        bin=3,
+        ascii=4
     };
 
     int Parse(const char *name);       
