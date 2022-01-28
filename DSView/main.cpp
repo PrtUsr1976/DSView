@@ -29,7 +29,7 @@
 #include <QDir>
 #include <QTranslator>
 #include <QDesktopServices>
-#include <QStyle>
+#include <QStyle> 
 
 #include "dsapplication.h"
 #include "mystyle.h" 
@@ -111,9 +111,17 @@ int main(int argc, char *argv[])
     QApplication::setOrganizationName("DreamSourceLab");
     QApplication::setOrganizationDomain("www.DreamSourceLab.com");
 
+	qDebug()<<"\n----------------- version:"<<DS_VERSION_STRING<<"-----------------\n";
+
 #ifdef Q_OS_LINUX
-	QCoreApplication::addLibraryPath("/usr/lib/x86_64-linux-gnu/qt5/plugins");
-	printf("qt plugins root:/usr/lib/x86_64-linux-gnu/qt5/plugins\n");
+	// Use low version qt plugins, for able to debug
+	QDir qtdir;
+	qtdir.setPath(GetAppDataDir() + "/qt5.0/plugins");
+
+	if (qtdir.exists()){
+		printf("qt plugins root:%s\n", qtdir.absolutePath().toLatin1().data());
+		QCoreApplication::addLibraryPath(qtdir.absolutePath());
+	}	
 #endif
 
 	AppControl *control = AppControl::Instance();

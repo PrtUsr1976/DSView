@@ -2,7 +2,7 @@
  * This file is part of the PulseView project.
  *
  * Copyright (C) 2013 Joel Holdsworth <joel@airwebreathe.org.uk>
- * Copyright (C) 2014 DreamSourceLab <support@dreamsourcelab.com>
+ * Copyright (C) 2022 DreamSourceLab <support@dreamsourcelab.com>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -21,18 +21,18 @@
 
 #pragma once
 
+#include "annotationrestable.h"
+
 class DecoderStatus
 {
 public:
-    DecoderStatus()
-    {
-        m_bNumeric = false;
-        m_format = 0;
-        sdr_decoder_handle = NULL;
-    }
+    DecoderStatus();
+
+    void clear(); 
 
 public:
-    bool m_bNumeric; //when decoder get any numerical data,it will be set
-    int  m_format; //protocol format code
-    void *sdr_decoder_handle;
+    bool    m_bNumeric; //when decoder get any numerical data,it will be set
+    int     m_format; //protocol format code
+    void    *sdr_decoder_handle;
+    AnnotationResTable  m_resTable;
 };

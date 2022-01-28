@@ -74,6 +74,7 @@ bool AppControl::Init()
         m_error = "DSView run ERROR: libsigrok init failed.";
         return false;
     } 
+    _session->set_sr_context(sr_ctx);
 
     QString resdir = GetResourceDir();
 	sr_set_firmware_resource_dir(resdir.toUtf8().data());
@@ -91,9 +92,12 @@ bool AppControl::Init()
   
 #endif
     
+    //the python script path of decoder
     char path[256] = {0};
-    QString dir = GetAppDataDir() + "/decoders";   
+    QString dir = GetDecodeScriptDir();   
     strcpy(path, dir.toUtf8().data());
+
+    qDebug()<<"decode script path is:"<<dir;
 
     // Initialise libsigrokdecode
     if (srd_init(path) != SRD_OK)

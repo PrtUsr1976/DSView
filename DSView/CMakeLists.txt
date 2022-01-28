@@ -26,6 +26,11 @@ include(GNUInstallDirs)
 
 set(CMAKE_MODULE_PATH "${CMAKE_SOURCE_DIR}/CMake")
 
+set(CMAKE_CXX_FLAGS "-Wall -Wextra")
+set(CMAKE_BUILD_TYPE Release)
+set(CMAKE_CXX_FLAGS_DEBUG "-g")
+set(CMAKE_CXX_FLAGS_RELEASE "-O3")
+
 project(DSView)
 
 #===============================================================================
@@ -59,26 +64,39 @@ endif()
 #= Dependencies
 #-------------------------------------------------------------------------------
 
+
 list(APPEND PKGDEPS
-	"libsigrok4DSL >= 0.2.0"
-	"libusb-1.0 >= 1.0.16"
 	"libzip >= 0.10"
+	#"libsigrok4DSL >= 0.2.0"
+	"libusb-1.0 >= 1.0.16"
 )
 if(ENABLE_DECODE)
-	list(APPEND PKGDEPS "libsigrokdecode4DSL>=0.4.0")
+	#list(APPEND PKGDEPS "libsigrokdecode4DSL>=0.4.0")
 endif()
 
 find_package(PkgConfig)
 pkg_check_modules(PKGDEPS REQUIRED ${PKGDEPS})
 
+pkg_search_module(GLIB REQUIRED glib-2.0)
+message("-- glib-2.0:")
+MESSAGE(STATUS "	- includes:" ${GLIB_INCLUDE_DIRS})
+MESSAGE(STATUS "	- libraries:" ${GLIB_LIBRARIES})
+include_directories(${GLIB_INCLUDE_DIRS})
+link_directories(${GLIB_LIBRARIES_DIRS})
+
 if(FORCE_QT4)
 	set(Qt5Core_FOUND FALSE)
+	message("- Set qt5core fond flase")
 else()
+	#=============
+	# try to find qt5 package
+	#=============
 	find_package(Qt5Core QUIET)
 endif()
 
 if(Qt5Core_FOUND)
-	message("-- Using Qt5")
+	message("-- Using Qt5:")
+	message("	- includes:${Qt5Core_INCLUDE_DIRS}")
 	find_package(Qt5Widgets REQUIRED)
 	find_package(Qt5Gui REQUIRED)
 	set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${Qt5Widgets_EXECUTABLE_COMPILE_FLAGS}")
@@ -86,6 +104,7 @@ if(Qt5Core_FOUND)
 	set(QT_LIBRARIES Qt5::Gui Qt5::Widgets)
 	add_definitions(${Qt5Gui_DEFINITIONS} ${Qt5Widgets_DEFINITIONS})
 else()
+	message(WARNING "-- Have not fond qt5 core, please install it!")
 	find_program(QT_QMAKE_EXECUTABLE NAMES qmake4 qmake-qt4 qmake-mac)
 	find_package(Qt4 REQUIRED)
 endif()
@@ -93,11 +112,15 @@ endif()
 find_package(Threads)
 
 find_package(PythonLibs 3 EXACT)
-find_package(Boost 1.42 COMPONENTS filesystem system thread REQUIRED)
+find_package(Boost 1.42 REQUIRED)
 find_package(libusb-1.0 REQUIRED)
+find_package(ZLIB REQUIRED)
 find_package(libzip REQUIRED)
 find_package(FFTW REQUIRED)
+find_package(libsigrok4DSL REQUIRED)
+find_package(libsigrokdecode4DSL REQUIRED)
 
+  
 #===============================================================================
 #= Config Header
 #-------------------------------------------------------------------------------
@@ -106,10 +129,10 @@ set(DS_TITLE DSView)
 set(DS_DESCRIPTION "A GUI for instruments of DreamSourceLab")
 
 set(DS_VERSION_MAJOR 1)
-set(DS_VERSION_MINOR 1)
-set(DS_VERSION_MICRO 2)
+set(DS_VERSION_MINOR 2)
+set(DS_VERSION_MICRO 0)
 set(DS_VERSION_STRING
-	${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO}
+	${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO}-RC5.1
 )
 
 configure_file (
@@ -214,6 +237,21 @@ set(DSView_SOURCES
     pv/dialogs/mathoptions.cpp
     pv/dialogs/regionoptions.cpp
     pv/view/xcursor.cpp
+    pv/config/appconfig.cpp
+    pv/appcontrol.cpp
+    pv/dstimer.cpp
+    pv/eventobject.cpp
+    pv/ZipMaker.cpp
+    pv/data/decode/annotationrestable.cpp
+    pv/data/decode/decoderstatus.cpp
+    pv/dock/protocolitemlayer.cpp
+    pv/ui/msgbox.cpp
+    pv/ui/dscombobox.cpp
+    pv/dsvdef.cpp
+    pv/minizip/zip.c
+    pv/minizip/unzip.c
+    pv/minizip/ioapi.c
+    pv/dialogs/applicationpardlg.cpp
 )
 
 set(DSView_HEADERS
@@ -282,6 +320,21 @@ set(DSView_HEADERS
     pv/view/analogsignal.h
     pv/view/dsosignal.h
     mystyle.h
+    pv/config/appconfig.h
+    pv/appcontrol.h
+    pv/dstimer.h
+    pv/eventobject.h
+    pv/ZipMaker.h
+    pv/data/decode/annotationrestable.h
+    pv/data/decode/decoderstatus.h
+    pv/dock/protocolitemlayer.h
+    pv/ui/msgbox.h
+    pv/ui/dscombobox.h
+    pv/dsvdef.h
+    pv/minizip/zip.h
+    pv/minizip/unzip.h
+    pv/minizip/ioapi.h
+    pv/dialogs/applicationpardlg.h
 )
 
 set(DSView_FORMS
@@ -408,6 +461,13 @@ if(WIN32)
 set_target_properties(${PROJECT_NAME} PROPERTIES LINK_FLAGS "-mwindows")
 endif()
 
+target_link_libraries(${PROJECT_NAME} -lz)
+target_link_libraries(${PROJECT_NAME} ${GLIB_LIBRARIES})
+target_link_libraries(${PROJECT_NAME} ${LIBSIGROK4DSL_LIBRARY})
+target_link_libraries(${PROJECT_NAME} ${LIBSIGROKDECODE4DSL_LIBRARY})
+target_link_libraries(${PROJECT_NAME} ${LIBUSB_1_LIBRARIES})
+target_link_libraries(${PROJECT_NAME} ${PYTHON_LIBRARIES})
+target_link_libraries(${PROJECT_NAME} ${FFTW_LIBRARYS})
 
 if(ENABLE_COTIRE)
 	include(cotire)

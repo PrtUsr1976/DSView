@@ -21,18 +21,18 @@ Requirements
 	This is part of the standard OpenBSD install (not an extra package), apparently.
  - libboost >= 1.42 (including the following libs):
     - libboost-system
-    - libboost-thread
  - pkg-config >= 0.22
 	This is part of the standard OpenBSD install (not an extra package), apparently.
  - check >= 0.9.4 (optional, only needed to run unit tests)
  - libfftw3 >= 3.3
- - zlib
+ - zlib (on ubuntu, zlib package name is zlib1g-dev)
 
 Building and installing
 -----------------------
-Step1: Get the DSView source code
+Step1: Get the DSView source code, and switch to right branch, the newest branch is dev-tai
 
  $ git clone git://github.com/DreamSourceLab/DSView
+  
 
 
 Step2: Installing the requirements:
@@ -41,7 +41,7 @@ please check your respective distro's package manager tool if you use other dist
 Debian/Ubuntu:
  $ sudo apt-get install git-core build-essential cmake autoconf automake libtool pkg-config \
    libglib2.0-dev libzip-dev libudev-dev libusb-1.0-0-dev \
-   python3-dev qt5-default libboost-dev libboost-test-dev libboost-thread-dev libboost-system-dev libboost-filesystem-dev check libfftw3-dev
+   python3-dev qt5-default libboost-dev libboost-test-dev check libfftw3-dev
 
 Fedora (18, 19):
  $ sudo yum install git gcc g++ make cmake autoconf automake libtool pkgconfig glib2-devel \

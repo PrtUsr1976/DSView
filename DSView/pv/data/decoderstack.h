@@ -31,8 +31,8 @@
 
 #include "decode/row.h" 
 #include "../data/signaldata.h"
-
-class DecoderStatus;
+#include "decode/decoderstatus.h"
+ 
 
 struct decode_task_status
 {  
@@ -126,7 +126,7 @@ public:
 
 
     bool list_row_title(int row, QString &title);
-	QString error_message();
+	 
 	void clear();
     void init();
 	uint64_t get_max_sample_count();
@@ -136,7 +136,7 @@ public:
     }
  
 	void begin_decode_work();
-    void do_decode_work();
+    
     void stop_decode_work();  
     int list_rows_size();
     bool options_changed();
@@ -149,11 +149,15 @@ public:
     int64_t get_mark_index();
     void frame_ended();
 
+    inline QString error_message(){ 
+	    return _error_message;
+    }
+
 private:
     void decode_data(const uint64_t decode_start, const uint64_t decode_end, srd_session *const session);
-	void decode_proc();
+	void execute_decode_stack();
 	static void annotation_callback(srd_proto_data *pdata, void *decoder);
-
+    void do_decode_work();
   
 signals:
 	void new_decode_data();

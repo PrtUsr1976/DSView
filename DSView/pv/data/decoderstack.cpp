@@ -73,6 +73,9 @@ DecoderStack::DecoderStack(pv::SigSession *session,
 
 DecoderStack::~DecoderStack()
 {   
+    //release resource talbe
+    DESTROY_OBJECT(_decoder_status);
+
     //release source
     for (auto &kv : _rows)
     {
@@ -341,11 +344,6 @@ bool DecoderStack::list_row_title(int row, QString &title)
     return 0;
 }
 
-QString DecoderStack::error_message()
-{ 
-	return _error_message;
-}
-
 void DecoderStack::clear()
 {
     init();
@@ -392,6 +390,7 @@ void DecoderStack::do_decode_work()
      }
      _stask_stauts = new decode_task_status();
      _stask_stauts->m_bStop = false;
+     _decoder_status->clear(); //clear old items
   
     pv::view::LogicSignal *logic_signal = NULL;
     pv::data::Logic *data = NULL;
@@ -445,7 +444,7 @@ void DecoderStack::do_decode_work()
     if (_samplerate == 0.0)
         return;
      
-    decode_proc();   
+    execute_decode_stack();   
 }
 
 uint64_t DecoderStack::get_max_sample_count()
@@ -469,6 +468,7 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
     uint64_t last_cnt = 0;
     uint64_t notify_cnt = (decode_end - decode_start + 1)/100;
     srd_decoder_inst *logic_di = NULL;
+
     // find the first level decoder instant
     for (GSList *d = session->di_list; d; d = d->next) {
         srd_decoder_inst *di = (srd_decoder_inst *)d->data;
@@ -480,6 +480,8 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
         }
     }
 
+    assert(logic_di);
+
     uint64_t entry_cnt = 0;
     uint64_t i = decode_start;
     char *error = NULL; 
@@ -488,12 +490,8 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
         qDebug()<<"decode data index have been end:"<<i;
     }
 
-    while(i < decode_end && !_no_memory)
-    {    
-        if (status->m_bStop){
-            break;
-        }        
-
+    while(i < decode_end && !_no_memory && !status->m_bStop)
+    {
         std::vector<const uint8_t *> chunk;
         std::vector<uint8_t> chunk_const;
         uint64_t chunk_end = decode_end;
@@ -554,7 +552,7 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
         decode_done();
 }
 
-void DecoderStack::decode_proc()
+void DecoderStack::execute_decode_stack()
 {  
 	srd_session *session;
 	srd_decoder_inst *prev_di = NULL;
@@ -564,6 +562,8 @@ void DecoderStack::decode_proc()
 	assert(_snapshot);
 
 	// Create the session
+    // one decoderstatck onwer one session
+    // all decoderstatck execute in sequence
 	srd_session_new(&session);
 
 	assert(session);

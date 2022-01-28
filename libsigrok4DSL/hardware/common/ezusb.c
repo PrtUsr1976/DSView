@@ -22,7 +22,6 @@
  */
 #include "../../libsigrok.h"
 #include "../../libsigrok-internal.h"
-//#include <libusb.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 #include <stdio.h>
