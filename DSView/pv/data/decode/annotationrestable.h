@@ -1,8 +1,8 @@
 /*
- * This file is part of the PulseView project.
- *
- * Copyright (C) 2013 Joel Holdsworth <joel@airwebreathe.org.uk>
- * Copyright (C) 2022 DreamSourceLab <support@dreamsourcelab.com>
+ * This file is part of the DSView project.
+ * DSView is based on PulseView.
+ * 
+ * Copyright (C) 2021 DreamSourceLab <support@dreamsourcelab.com>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -27,6 +27,7 @@
 #include <QString>
 
 #define DECODER_MAX_DATA_BLOCK_LEN 35
+#define CONVERT_STR_MAX_LEN 150
 
 struct AnnotationSourceItem
 {
@@ -56,9 +57,13 @@ class AnnotationResTable
        void reset();
 
     private:
+        const char* format_to_string(const char *hex_str, int fmt);
+
+    private:
         std::map<std::string, int>          m_indexs;
         std::vector<AnnotationSourceItem*>  m_resourceTable;
         char g_bin_format_tmp_buffer[DECODER_MAX_DATA_BLOCK_LEN * 4 + 2];
         char g_oct_format_tmp_buffer[DECODER_MAX_DATA_BLOCK_LEN * 3 + 2];
         char g_number_tmp_64[30];
+        char g_all_buf[CONVERT_STR_MAX_LEN + 1];
 };

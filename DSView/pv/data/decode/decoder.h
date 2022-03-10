@@ -1,6 +1,7 @@
 /*
  * This file is part of the PulseView project.
- *
+ * DSView is based on PulseView.
+ * 
  * Copyright (C) 2013 Joel Holdsworth <joel@airwebreathe.org.uk>
  * Copyright (C) 2014 DreamSourceLab <support@dreamsourcelab.com>
  *
@@ -80,6 +81,10 @@ public:
 
     inline uint64_t decode_start(){
         return _decode_start;
+    }
+
+    inline void reset_start(){
+        _decode_start = _decode_start_back;
     }
 
     inline uint64_t decode_end(){

@@ -1,9 +1,8 @@
 /*
  * This file is part of the DSView project.
  * DSView is based on PulseView.
- *
- * Copyright (C) 2012 Joel Holdsworth <joel@airwebreathe.org.uk>
- * Copyright (C) 2013 DreamSourceLab <support@dreamsourcelab.com>
+ * 
+ * Copyright (C) 2021 DreamSourceLab <support@dreamsourcelab.com>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -327,6 +326,10 @@ QString GetAppDataDir()
     if (dir.cd("..") && dir.cd("share") && dir.cd("DSView"))
     {
          return dir.absolutePath();        
+    }
+    QDir dir1("/usr/local/share/DSView");
+    if (dir1.exists()){
+        return dir1.absolutePath();
     }
     qDebug() << "dir is not exists:" <<"../share/DSView";
     assert(false);   
