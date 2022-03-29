@@ -68,6 +68,8 @@ static int py_parse_ann_data(PyObject *list_obj, char ***out_strv, int list_size
 	int i; 
 	long long lv; 
 	int nstr;
+	char *up_ptr;
+	char c;
 	 
 	gstate = PyGILState_Ensure();
 
@@ -132,6 +134,21 @@ static int py_parse_ann_data(PyObject *list_obj, char ***out_strv, int list_size
 				str[0] = '\n';  //set ignore flag
 				str[1] = 0;
 			}
+
+			//convert to upper
+			up_ptr = hex_str_buf;
+
+			while (*up_ptr)
+			{
+				c = *up_ptr;
+
+				if (c >= 'a' && c <= 'f'){
+					*up_ptr = c - 32;
+				}
+				
+				up_ptr++;
+			}
+			
 		}
 
 		strv[i] = str;
@@ -644,6 +661,7 @@ static PyObject *Decoder_register(PyObject *self, PyObject *args,
 		pdo = cmp;
 		break;
 	}
+
 	if (pdo) {
 		py_new_output_id = Py_BuildValue("i", pdo->pdo_id);
 		PyGILState_Release(gstate);
@@ -985,7 +1003,7 @@ static PyObject *Decoder_wait(PyObject *self, PyObject *args)
 	uint64_t skip_count;
 	gboolean found_match;
 	struct srd_decoder_inst *di;
-    PyGILState_STATE gstate;
+    PyGILState_STATE gstate; 
 
 	if (!self || !args)
 		return NULL;
@@ -1071,7 +1089,7 @@ static PyObject *Decoder_wait(PyObject *self, PyObject *args)
 
             Py_INCREF(di->py_pinvalues);
             return (PyObject *)di->py_pinvalues;
-        }
+        } 
  
 		/* No match, reset state for the next chunk. */
 		di->got_new_samples = FALSE;
@@ -1153,7 +1171,14 @@ static PyObject *Decoder_has_channel(PyObject *self, PyObject *args)
 
 	PyGILState_Release(gstate);
 
-	return (di->dec_channelmap[idx] == -1) ? Py_False : Py_True;
+	if (di->dec_channelmap[idx] == -1){
+		Py_INCREF(Py_False);
+		return Py_False;
+	}
+	else{
+		Py_INCREF(Py_True);
+		return Py_True;
+	}
 
 err:
 	PyGILState_Release(gstate);

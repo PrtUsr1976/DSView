@@ -2,8 +2,7 @@
  * This file is part of the DSView project.
  * DSView is based on PulseView.
  *
- * Copyright (C) 2012 Joel Holdsworth <joel@airwebreathe.org.uk>
- * Copyright (C) 2013 DreamSourceLab <support@dreamsourcelab.com>
+ * Copyright (C) 2022 DreamSourceLab <support@dreamsourcelab.com>
  *
  * This program is free software; you can redistribute it and/or modify
  * it under the terms of the GNU General Public License as published by
@@ -20,19 +19,30 @@
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
  */
 
+#ifndef KEY_WORD_LINE_EDIT_H
+#define KEY_WORD_LINE_EDIT_H
 
-#ifndef DSVIEW_EXTDEF_H
-#define DSVIEW_EXTDEF_H
+#include <QObject>
+#include <QLineEdit>
+#include <QComboBox>
+#include <QFocusEvent>
 
-#define countof(x) (sizeof(x)/sizeof(x[0]))
+#define PROTOCOL_FIND_TITLE  "Protocol search..."
 
-#define begin_element(x) (&x[0])
-#define end_element(x) (&x[countof(x)])
+class KeywordLineEdit : public QLineEdit
+ {
+    Q_OBJECT
 
-enum View_type {
-    TIME_VIEW,
-    FFT_VIEW,
-    ALL_VIEW
+public:
+    KeywordLineEdit(QComboBox *comboBox);
+
+protected:
+    void focusInEvent(QFocusEvent *e) override;
+    void focusOutEvent(QFocusEvent *e) override;
+
+private:
+    QComboBox   *_comboBox;  
 };
 
-#endif // DSVIEW_EXTDEF_H
+
+#endif

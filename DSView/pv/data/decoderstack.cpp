@@ -56,7 +56,7 @@ DecoderStack::DecoderStack(pv::SigSession *session,
 {
     assert(session);
     assert(dec);
-    assert(decoder_status);
+    assert(decoder_status); 
     
     _samples_decoded = 0;
     _sample_count = 0; 
@@ -96,7 +96,7 @@ DecoderStack::~DecoderStack()
     _class_rows.clear();
 }
  
-void DecoderStack::push(decode::Decoder *decoder)
+void DecoderStack::add_sub_decoder(decode::Decoder *decoder)
 {
 	assert(decoder);
 	_stack.push_back(decoder);
@@ -104,7 +104,7 @@ void DecoderStack::push(decode::Decoder *decoder)
     _options_changed = true;
 }
 
-void DecoderStack::remove(Decoder *decoder)
+void DecoderStack::remove_sub_decoder(Decoder *decoder)
 {
 	// Find the decoder in the stack
     auto  iter = _stack.begin();
@@ -121,6 +121,22 @@ void DecoderStack::remove(Decoder *decoder)
 
     build_row();
     _options_changed = true;
+}
+
+void DecoderStack::remove_decoder_by_handel(const srd_decoder *dec)
+{
+    Decoder *decoder = NULL;
+
+    for (auto d : _stack){
+        if (d->get_dec_handel() == dec){
+            decoder = d;
+            break;
+        }
+    }
+
+    if (decoder){
+        remove_sub_decoder(decoder);
+    }
 }
 
 void DecoderStack::build_row()
@@ -490,11 +506,14 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
     uint64_t entry_cnt = 0;
     uint64_t i = decode_start;
     char *error = NULL; 
+    bool bError = false;
+    bool bEndTime = false;
+    //struct srd_push_param push_param;
 
     if( i >= decode_end){
         qDebug()<<"decode data index have been end:"<<i;
     }
-
+  
     while(i < decode_end && !_no_memory && !status->m_bStop)
     {
         std::vector<const uint8_t *> chunk;
@@ -503,6 +522,7 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
 
         for (int j =0 ; j < logic_di->dec_num_channels; j++) {
             int sig_index = logic_di->dec_channelmap[j];
+
             if (sig_index == -1) {
                 chunk.push_back(NULL);
                 chunk_const.push_back(0);
@@ -516,10 +536,13 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
                 }
             }
         }
+
         if (chunk_end > decode_end)
             chunk_end = decode_end;
         if (chunk_end - i > MaxChunkSize)
             chunk_end = i + MaxChunkSize;
+
+        bEndTime = chunk_end == decode_end;
 
         if (srd_session_send(
                 session,
@@ -529,7 +552,11 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
                 chunk_const.data(),
                 chunk_end - i,
                 &error) != SRD_OK){
-            _error_message = QString::fromLocal8Bit(error);
+
+            if (error)
+                 _error_message = QString::fromLocal8Bit(error);
+
+            bError = true;
             break;
         }
 
@@ -547,6 +574,14 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
         }
         entry_cnt++;
     } 
+
+    // the task is normal ends,so all samples was processed;
+    if (!bError && bEndTime){
+       srd_session_end(session, &error);
+
+        if (error)
+            _error_message = QString::fromLocal8Bit(error);
+    }
 
     qDebug()<<"send to decoder times:"<<entry_cnt;
 

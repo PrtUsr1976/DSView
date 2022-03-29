@@ -328,7 +328,10 @@ struct srd_decoder_inst {
 	GCond handled_all_samples_cond;
 	GMutex data_mutex;
 
-	char **error_buffer;
+	char *python_proc_error;
+
+	/** the task normal ends flag */
+	int  is_task_stop_signal;
 };
 
 struct srd_pd_output {
@@ -388,6 +391,8 @@ SRD_API int srd_session_terminate_reset(struct srd_session *sess);
 SRD_API int srd_session_destroy(struct srd_session *sess);
 SRD_API int srd_pd_output_callback_add(struct srd_session *sess,
 		int output_type, srd_pd_output_callback cb, void *cb_data);
+
+SRD_API int srd_session_end(struct srd_session *sess, char **error);
 
 /* decoder.c */
 SRD_API const GSList *srd_decoder_list(void);
