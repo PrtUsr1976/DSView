@@ -31,10 +31,8 @@
 #include <QPointF>
 #include <QRect>
 #include <QRectF>
-
 #include <assert.h>
 #include <stdio.h>
-
 #include "../dsvdef.h"
 
 namespace pv {
@@ -167,6 +165,6 @@ void Cursor::compute_text_size(QPainter &p, unsigned int prefix)
     _text_size = p.boundingRect(QRect(), 0,
         Ruler::format_real_time(_index, _view.session().cur_snap_samplerate())).size();
 }
-
+ 
 } // namespace view
 } // namespace pv

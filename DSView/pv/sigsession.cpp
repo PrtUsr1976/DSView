@@ -69,7 +69,6 @@ SigSession* SigSession::_session = NULL;
 
 SigSession::SigSession(DeviceManager *device_manager) 
 {
-    _dev_inst = NULL;
     _device_manager = device_manager;
     // TODO: This should not be necessary
     _session = this;
@@ -100,7 +99,8 @@ SigSession::SigSession(DeviceManager *device_manager)
     _stop_scale = 1; 
     _bDecodeRunning = false;
     _bClose = false;
-    _callback = NULL;
+    _callback = NULL; 
+    _dev_inst = NULL;
 
     // Create snapshots & data containers 
     _logic_data = new data::Logic(new data::LogicSnapshot()); 
@@ -125,14 +125,7 @@ DevInst* SigSession::get_device()
 {
     return _dev_inst;
 }
-
-void SigSession::deselect_device()
-{ 
-    RELEASE_ARRAY(_decode_traces);
-    RELEASE_ARRAY(_group_traces);
-    _dev_inst = NULL;
-}
-
+ 
 /*
   when be called, it will call 4DSL lib sr_session_new, and create a session struct in the lib
 */
@@ -142,21 +135,22 @@ void SigSession::set_device(DevInst *dev_inst)
     
     assert(dev_inst);
 
-     if (_dev_inst){
-        _dev_inst->dev_inst();
-     }
+    clear_all_decoder(false);
 
+    RELEASE_ARRAY(_group_traces);
+ 
     if (_dev_inst) {
         sr_session_datafeed_callback_remove_all();
         _dev_inst->release();
+        _dev_inst = NULL;
     }
 
     _dev_inst = dev_inst;
-
-    RELEASE_ARRAY(_decode_traces);
-    RELEASE_ARRAY(_group_traces);
-
+ 
     if (_dev_inst) {
+
+         qDebug()<<"Switch to device:"<<_dev_inst->format_device_title();
+
         try {
             _dev_inst->use(this);
             _cur_snap_samplerate = _dev_inst->get_sample_rate();
@@ -166,6 +160,7 @@ void SigSession::set_device(DevInst *dev_inst)
                 set_run_mode(Repetitive);
             else
                 set_run_mode(Single);
+
         } catch(const QString e) {
             throw(e);
             return;
@@ -179,8 +174,18 @@ void SigSession::set_device(DevInst *dev_inst)
 void SigSession::set_file(QString name)
 {
     // Deslect the old device, because file type detection in File::create
-    // destorys the old session inside libsigrok.
-    deselect_device();
+    // destorys the old session inside libsigrok.    
+  
+    clear_all_decoder(false);
+
+    RELEASE_ARRAY(_group_traces);
+     
+    //File::create(name) will get resource, so try to release old file before
+    if (_dev_inst) {
+        sr_session_datafeed_callback_remove_all();
+        _dev_inst->release();
+        _dev_inst = NULL;
+    }
 
     try {
         set_device(device::File::create(name));
@@ -196,6 +201,7 @@ void SigSession::close_file(DevInst *dev_inst)
     assert(_device_manager);
 
     try {
+        clear_all_decoder();
         dev_inst->device_updated();
         set_repeating(false);
         stop_capture();
@@ -242,10 +248,9 @@ void SigSession::release_device(DevInst *dev_inst)
         return;
 
     assert(dev_inst);
-   // assert(_dev_inst == dev_inst);
     assert(get_capture_state() != Running);
 
-    _dev_inst =  NULL;
+     _dev_inst =  NULL;
 }
 
 SigSession::capture_state SigSession::get_capture_state()
@@ -418,15 +423,17 @@ void SigSession::start_capture(bool instant)
         return;
     }
     assert(_dev_inst->dev_inst());
-
-    qDebug()<<"start capture, device title:"<<_dev_inst->format_device_title();
-
+  
     if (!_dev_inst->is_usable()) {
         _error = Hw_err;
         _callback->session_error();
         capture_state_changed(SigSession::Stopped);
         return;
     }
+
+    // stop all decode tasks
+    int run_dex = 0;
+    clear_all_decode_task(run_dex);
 
     // stop previous capture
     stop_capture();
@@ -501,13 +508,6 @@ void SigSession::sample_thread_proc(DevInst *dev_inst)
 
 void SigSession::stop_capture()
 {
-    do_stop_capture();
-    int dex = 0;
-    clear_all_decode_task(dex);
-}
-
-void SigSession::do_stop_capture()
-{
     data_unlock(); 
 
     if (_dev_inst){
@@ -517,7 +517,7 @@ void SigSession::do_stop_capture()
     // Check that sampling stopped
     if (_sampling_thread.joinable()){
         _sampling_thread.join();
-    }
+    }   
 }
 
 bool SigSession::get_capture_status(bool &triggered, int &progress)
@@ -689,7 +689,7 @@ void SigSession::init_signals()
 
 
     // Clear the decode traces 
-    RELEASE_ARRAY(_decode_traces);
+    clear_all_decoder();
 
     // Detect what data types we will receive
     if(_dev_inst) {
@@ -1206,7 +1206,8 @@ void SigSession::data_feed_in_proc(const struct sr_dev_inst *sdi,
 /*
  * hotplug function
  */
-void SigSession::hotplug_callback(void *ctx, void *dev, int event, void *user_data) {
+void SigSession::hotplug_callback(void *ctx, void *dev, int event, void *user_data)
+{
 
     (void)ctx;
     (void)dev;
@@ -1214,32 +1215,32 @@ void SigSession::hotplug_callback(void *ctx, void *dev, int event, void *user_da
 
     if (USB_EV_HOTPLUG_ATTACH == event) {
         _session->_hot_attach = true;
-        qDebug("receive event:DreamSourceLab Hardware attached!");
     }else if (USB_EV_HOTPLUG_DETTACH == event) {
         _session->_hot_detach = true;
-        qDebug("receive event:DreamSourceLab Hardware detached!");
     }else{
         qDebug("Unhandled event %d\n", event);
     }
 }
 
 void SigSession::hotplug_proc()
-{   
+{  
     if (!_dev_inst)
         return; 
-        
+
+    qDebug("Hotplug thread start!");
+
     try {
         while(_session && !_bHotplugStop) {
 
             sr_hotplug_wait_timout(_sr_ctx);
 
             if (_hot_attach) {
-                qDebug("process event:DreamSourceLab hardware attached!");
+                qDebug("process event: DreamSourceLab hardware attached!");
                 _callback->device_attach();
                 _hot_attach = false;
             }
             if (_hot_detach) {
-                qDebug("process event:DreamSourceLab hardware detached!");
+                qDebug("process event: DreamSourceLab hardware detached!");
                 _callback->device_detach();
                 _hot_detach = false;
             }
@@ -1248,7 +1249,7 @@ void SigSession::hotplug_proc()
     } catch(...) {
         qDebug("Interrupt exception for hotplug thread was thrown.");
     }
-   // qDebug("Hotplug thread exit!");
+    qDebug("Hotplug thread exit!");
 }
 
 void SigSession::register_hotplug_callback()
@@ -1370,7 +1371,12 @@ bool SigSession::add_decoder(srd_decoder *const dec, bool silent, DecoderStatus 
         if (ret)
         { 
            _decode_traces.push_back(trace);
-            add_decode_task(trace);
+           
+            //add decode task from ui
+            if (!silent){
+                add_decode_task(trace);
+            }
+            
             signals_changed();
             data_updated();
         }
@@ -1785,7 +1791,7 @@ void SigSession::set_stop_scale(float scale)
 
      _bClose = true;
  
-     do_stop_capture(); //stop capture
+     stop_capture(); //stop capture
 
      clear_all_decoder(); //clear all decode task, and stop decode thread
 
@@ -1840,7 +1846,7 @@ void SigSession::set_stop_scale(float scale)
      trace->decoder()->stop_decode_work();
  }
 
- void SigSession::clear_all_decoder()
+ void SigSession::clear_all_decoder(bool bUpdateView)
  {
      //create the wait task deque
      int dex = -1;
@@ -1867,8 +1873,9 @@ void SigSession::set_stop_scale(float scale)
          _decode_thread.join();
      }
 
-     if (!is_closed())
-        signals_changed();
+     if (!is_closed() && bUpdateView){
+         signals_changed();
+     }        
  }
 
  void SigSession::clear_all_decode_task(int &runningDex)
@@ -1920,7 +1927,7 @@ void SigSession::set_stop_scale(float scale)
   //the decode task thread proc
   void SigSession::decode_task_proc(){ 
 
-      //qDebug()<<"decode thread start";
+      qDebug()<<"------->decode thread start";
       auto task = get_top_decode_task();
       
       while (task != NULL)
@@ -1944,7 +1951,7 @@ void SigSession::set_stop_scale(float scale)
           task = get_top_decode_task();
       }  
 
-     // qDebug()<<"decode thread end";
+      qDebug()<<"------->decode thread end";
       _bDecodeRunning = false;
   }
 

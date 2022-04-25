@@ -27,6 +27,7 @@
 #include "timemarker.h"
 
 #include <QSizeF>
+#include <QString>
 
 class QPainter;
 
@@ -81,13 +82,22 @@ public:
     void paint_fix_label(QPainter &p, const QRect &rect,
         unsigned int prefix, QChar label, QColor color, bool has_hoff);
 
+public: 
+	inline uint64_t get_key(){
+		return (uint64_t)this;
+	}
+ 
+	inline uint64_t get_index()
+	{
+		return _index;
+	}
+
 private:
 	void compute_text_size(QPainter &p, unsigned int prefix);
 
 private:
 	const Cursor &_other;
-
-	QSizeF _text_size;
+	QSizeF 		_text_size;
 };
 
 } // namespace view

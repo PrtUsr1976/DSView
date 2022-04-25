@@ -47,6 +47,7 @@
 #include "../data/logicsnapshot.h"
 #include "../dialogs/calibration.h"
 #include "../dialogs/lissajousoptions.h"
+#include "../dsvdef.h"
 
 
 using namespace std;
@@ -98,6 +99,9 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     _back_ready(false)
 { 
     assert(session);
+
+   _trig_cursor = NULL;
+   _search_cursor = NULL;
 
     setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
   
@@ -187,6 +191,11 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     connect(_devmode, SIGNAL(dev_changed(bool)),this, SLOT(dev_changed(bool)), Qt::DirectConnection);
     connect(_header, SIGNAL(traces_moved()),this, SLOT(on_traces_moved()));
     connect(_header, SIGNAL(header_updated()),this, SLOT(header_updated()));
+}
+
+View::~View(){
+    DESTROY_OBJECT(_trig_cursor);
+    DESTROY_OBJECT(_search_cursor);
 }
 
 void View::show_wait_trigger()
@@ -731,7 +740,12 @@ void View::signals_changed()
         const double height = (_time_viewport->height()
                                - 2 * actualMargin * label_size) * 1.0 / total_rows;
 
-        if (_session->get_device()->dev_inst()->mode == LOGIC) {
+        auto dev = _session->get_device();
+        assert(dev);
+        auto ins = dev->dev_inst();
+        assert(ins);
+
+        if (ins->mode == LOGIC) {
             GVariant* gvar = _session->get_device()->get_config(NULL, NULL, SR_CONF_MAX_HEIGHT_VALUE);
             if (gvar != NULL) {
                 max_height = (g_variant_get_byte(gvar) + 1) * MaxHeightUnit;
@@ -991,6 +1005,14 @@ void View::del_cursor(Cursor* cursor)
     _cursorList.remove(cursor);
     delete cursor;
     cursor_update();
+}
+
+void View::clear_cursors()
+{
+    for (auto c : _cursorList){
+        delete c;
+    }
+    _cursorList.clear();
 }
 
 void View::set_cursor_middle(int index)
@@ -1319,6 +1341,18 @@ void View::set_receive_len(uint64_t len)
         
     if (_fft_viewport)
         _fft_viewport->set_receive_len(len);
+}
+
+int View::get_cursor_index_by_key(uint64_t key)
+{
+    int dex = 0;
+    for (auto c : _cursorList){
+        if (c->get_key() == key){
+            return dex;
+        }
+        ++dex;
+    }
+    return -1;
 }
 
 } // namespace view
