@@ -81,6 +81,7 @@ void LogicSnapshot::init()
 {
     std::lock_guard<std::mutex> lock(_mutex);
     init_all(); 
+    _is_file = false;   
 }
 
 void LogicSnapshot::init_all()
@@ -104,8 +105,9 @@ void LogicSnapshot::clear()
     init_all();
 }
 
+
 void LogicSnapshot::capture_ended()
-{
+{ 
     Snapshot::capture_ended();
  
     uint64_t block_index = _ring_sample_count / LeafBlockSamples;
@@ -114,15 +116,29 @@ void LogicSnapshot::capture_ended()
     if (block_offset != 0) {
         uint64_t index0 = block_index / RootScale;
         uint64_t index1 = block_index % RootScale;
-        int order = 0;
+        int order = 0; 
 
-        for(auto& iter:_ch_data) {
-            if (iter[index0].lbp[index1] == NULL){
-                assert(false);
+        for(auto& iter:_ch_data) { 
+
+            // If load from file, process the last channel only
+            if (_is_file && order != _last_write_order){
+                order++;
+                continue;
             }
+
+            if (_is_file && (_last_index0 != index0 || _last_index1 != index1)){
+              //  qDebug()<<"deleted index:"<<index0<<index1;
+                break;
+            } 
+
+            if (iter[index0].lbp[index1] == NULL){
+               // qDebug()<<"crash:"<<index0<<index1;
+                assert(false);
+            } 
 
             const uint64_t *end_ptr = (uint64_t *)iter[index0].lbp[index1] + (LeafBlockSamples / Scale);
             uint64_t *ptr = (uint64_t *)iter[index0].lbp[index1] + block_offset;
+
             while (ptr < end_ptr)
                 *ptr++ = 0;
 
@@ -155,6 +171,7 @@ void LogicSnapshot::first_payload(const sr_datafeed_logic &logic, uint64_t total
     for (const GSList *l = channels; l; l = l->next) {
         sr_channel *const probe = (sr_channel*)l->data;
         assert(probe);
+
         if (probe->type == SR_CHANNEL_LOGIC) {
             channel_num += probe->enabled;
             if (!channel_changed && probe->enabled) {
@@ -168,6 +185,9 @@ void LogicSnapshot::first_payload(const sr_datafeed_logic &logic, uint64_t total
         || channel_changed) 
     {
         free_data();
+
+        _ch_index.clear();
+
         _total_sample_count = total_sample_count;
         _channel_num = channel_num;
         uint64_t rootnode_count = (_total_sample_count + RootNodeSamples - 1) / RootNodeSamples;
@@ -195,13 +215,6 @@ void LogicSnapshot::first_payload(const sr_datafeed_logic &logic, uint64_t total
             for(auto& iter_rn : iter) {
                 iter_rn.tog = 0;
                 iter_rn.value = 0;
-
-                for (int i=0; i<(int)Scale; i++){
-                    if (iter_rn.lbp[i] != NULL){
-                        free(iter_rn.lbp[i]);
-                        iter_rn.lbp[i] = NULL;
-                    }
-                }
             }
         }
     }
@@ -239,7 +252,7 @@ void LogicSnapshot::append_cross_payload(const sr_datafeed_logic &logic)
     assert(logic.length >= ScaleSize * _channel_num);
 
     if (_sample_count >= _total_sample_count)
-        return;
+        return; 
 
     _src_ptr = logic.data;
     uint64_t len = logic.length;
@@ -396,63 +409,100 @@ void LogicSnapshot::append_split_payload(const sr_datafeed_logic &logic)
     uint16_t order = logic.order;
     assert(order < _ch_data.size());
 
-    if (_sample_cnt[order] >= _total_sample_count)
+     _last_write_order = order;
+     _is_file = true;
+
+    uint64_t sample_read_num = _sample_cnt[order];
+    uint64_t write_block_num = _block_cnt[order];
+
+    if (sample_read_num >= _total_sample_count)
         return;
 
-    if (_sample_cnt[order] + samples < _total_sample_count) {
-        _sample_cnt[order] += samples;
+    if (sample_read_num + samples < _total_sample_count) {
+        sample_read_num += samples;
     } else {
-        samples = _total_sample_count - _sample_cnt[order];
-        _sample_cnt[order] = _total_sample_count;
+        samples = _total_sample_count - sample_read_num;
+        sample_read_num = _total_sample_count;
     }
 
-    while (_sample_cnt[order] > _block_cnt[order] * LeafBlockSamples) {
-        uint8_t index0 = _block_cnt[order] / RootScale;
-        uint8_t index1 = _block_cnt[order] % RootScale;
+    _sample_cnt[order] = sample_read_num; 
+ 
+    // make buffer
+    while (sample_read_num > write_block_num * LeafBlockSamples) {
+        uint8_t index0 = write_block_num / RootScale;
+        uint8_t index1 = write_block_num % RootScale;
 
-        if (_ch_data[order][index0].lbp[index1] == NULL)
-            _ch_data[order][index0].lbp[index1] = malloc(LeafBlockSpace);
+        void *pbuf = _ch_data[order][index0].lbp[index1];
 
-        if (_ch_data[order][index0].lbp[index1] == NULL) {
-            _memory_failed = true;
-            return;
-        }
+        if (pbuf == NULL){
+            pbuf = malloc(LeafBlockSpace);
 
-        memset(_ch_data[order][index0].lbp[index1], 0, LeafBlockSpace);
-        _block_cnt[order]++;
+            if (pbuf == NULL){
+                _memory_failed = true;
+                return;
+            }
+
+            _ch_data[order][index0].lbp[index1] = pbuf;
+           // qDebug()<<"new:"<<index0<<index1;
+        } 
+
+        memset(pbuf, 0, LeafBlockSpace);
+        write_block_num++;
+
+        _last_index0 = index0;
+        _last_index1 = index1;
     }
 
-    while(samples > 0) {
-        const uint64_t index0 = _ring_sample_cnt[order] / RootNodeSamples;
-        const uint64_t index1 = (_ring_sample_cnt[order] >> LeafBlockPower) % RootScale;
-        const uint64_t offset = (_ring_sample_cnt[order] % LeafBlockSamples) / 8;
+    _block_cnt[order] = write_block_num;
+
+    uint64_t ring_sample_num = _ring_sample_cnt[order];
+ 
+    while(samples > 0) 
+    {        
+        const uint64_t index0 = ring_sample_num / RootNodeSamples;
+        const uint64_t index1 = (ring_sample_num >> LeafBlockPower) % RootScale;
+        const uint64_t offset = (ring_sample_num % LeafBlockSamples) / 8;
         _dest_ptr = (uint8_t *)_ch_data[order][index0].lbp[index1] + offset;
 
-        uint64_t bblank = (LeafBlockSamples - (_ring_sample_cnt[order] & LeafMask));
+        uint64_t bblank = (LeafBlockSamples - (ring_sample_num & LeafMask));
+
         if (samples >= bblank) {
             memcpy((uint8_t*)_dest_ptr, (uint8_t *)logic.data, bblank/8);
-            _ring_sample_cnt[order] += bblank;
+            ring_sample_num += bblank;
             samples -= bblank;
 
             // calc mipmap of current block
             calc_mipmap(order, index0, index1, LeafBlockSamples);
 
+            void *pbuf = _ch_data[order][index0].lbp[index1];
+
             // calc root of current block
-            if (*((uint64_t *)_ch_data[order][index0].lbp[index1]) != 0)
+            if (*((uint64_t *)pbuf) != 0)
                 _ch_data[order][index0].value +=  1ULL<< index1;
-            if (*((uint64_t *)_ch_data[order][index0].lbp[index1] + LeafBlockSpace / sizeof(uint64_t) - 1) != 0) {
+
+            if (*((uint64_t *)pbuf + LeafBlockSpace / sizeof(uint64_t) - 1) != 0) {
                 _ch_data[order][index0].tog += 1ULL << index1;
             } else {
                 // trim leaf to free space
-                free(_ch_data[order][index0].lbp[index1]);
+                free(pbuf);
                 _ch_data[order][index0].lbp[index1] = NULL;
+
+                if (_last_index0 = index0 && _last_index1 == index1){
+                    _last_index0 = -1;
+                    _last_index1 = -1;
+                }
+            
+               // qDebug()<<"del:"<<index0<<index1;
             }
+
         } else {
             memcpy((uint8_t*)_dest_ptr, (uint8_t *)logic.data, samples/8);
-            _ring_sample_cnt[order] += samples;
+            ring_sample_num += samples;
             samples = 0;
         }
     }
+
+    _ring_sample_cnt[order] = ring_sample_num;
 
     _sample_count = *min_element(_sample_cnt.begin(), _sample_cnt.end());
     _ring_sample_count = *min_element(_ring_sample_cnt.begin(), _ring_sample_cnt.end());
@@ -1114,16 +1164,14 @@ uint8_t *LogicSnapshot::get_block_buf(int block_index, int sig_index, bool &samp
 int LogicSnapshot::get_ch_order(int sig_index)
 {
     uint16_t order = 0;
-    for (auto& iter:_ch_index) {
-        if (iter == sig_index)
-            break;
-        order++;
-    }
 
-    if (order >= _ch_index.size())
-        return -1;
-    else
-        return order;
+    for (auto iter:_ch_index) {
+        if (iter == sig_index)
+            return order;
+        order++;
+    } 
+
+    return -1;
 }
 
 } // namespace data
