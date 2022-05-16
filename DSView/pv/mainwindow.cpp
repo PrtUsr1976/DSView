@@ -36,15 +36,15 @@
 #include <QKeyEvent>
 #include <QEvent>
 #include <QtGlobal>
-#include <QScreen>
 #include <QApplication>
 #include <QStandardPaths>
 #include <QScreen>
 #include <QTimer>
 #include <libusb-1.0/libusb.h>
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QGuiApplication>
+
+#ifdef _WIN32
+#include <QDesktopWidget>
 #endif
 
 #include "mainwindow.h"
@@ -541,6 +541,7 @@ void MainWindow::on_device_detach()
 
     session_save();
     _view->hide_calibration();
+    
     if (_session->get_device()->dev_inst()->mode != DSO &&
         strncmp(_session->get_device()->name().toUtf8(), "virtual", 7)) {
         const auto logic_snapshot = _session->get_snapshot(SR_CHANNEL_LOGIC);
@@ -885,15 +886,18 @@ void MainWindow::on_screenShot()
     AppConfig &app = AppConfig::Instance();     
     QString default_name = app._userHistory.screenShotPath + "/" + APP_NAME + QDateTime::currentDateTime().toString("-yyMMdd-hhmmss");
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    QScreen *scr = QGuiApplication::primaryScreen();
-    QPixmap pixmap = scr->grabWindow(winId());
+#ifdef _WIN32
+    int x = parentWidget()->pos().x();
+    int y = parentWidget()->pos().y();
+    int w = parentWidget()->frameGeometry().width();
+    int h = parentWidget()->frameGeometry().height();
+    QDesktopWidget *desktop = QApplication::desktop();
+    QPixmap pixmap = QGuiApplication::primaryScreen()->grabWindow(desktop->winId(), x, y, w, h);
 #else
-    QPixmap pixmap = QPixmap::grabWindow(winId());
+    QPixmap pixmap = QGuiApplication::primaryScreen()->grabWindow(winId());
 #endif
-
+ 
     QString format = "png";
-
     QString fileName = QFileDialog::getSaveFileName(
                        this,
                        tr("Save As"), 
@@ -1425,6 +1429,9 @@ bool MainWindow::eventFilter(QObject *object, QEvent *event)
  
 void MainWindow::switchLanguage(int language)
 {
+    if (language == 0)
+        return;
+
     SigSession *_session = _control->GetSession();
     DevInst *dev = _session->get_device();
     dev->set_config(NULL, NULL, SR_CONF_LANGUAGE, g_variant_new_int16(language));
@@ -1444,11 +1451,14 @@ void MainWindow::switchLanguage(int language)
         qApp->installTranslator(&_myTrans);
         retranslateUi();
     }
-    else
+    else if (language == LAN_EN)
     {
         qApp->removeTranslator(&_qtTrans);
         qApp->removeTranslator(&_myTrans);
         retranslateUi();
+    }
+    else{
+        qDebug()<<"Unknown language code:"<<language;
     }
 }
 

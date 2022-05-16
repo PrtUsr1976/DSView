@@ -19,7 +19,7 @@
  * along with this program; if not, write to the Free Software
  * Foundation, Inc., 51 Franklin St, Fifth Floor, Boston, MA  02110-1301 USA
  */
-#include <libsigrokdecode4DSL/libsigrokdecode.h>
+#include "libsigrokdecode.h"
 
 #include "decodergroupbox.h"
 #include "../data/decoderstack.h"
@@ -113,8 +113,7 @@ DecoderGroupBox::DecoderGroupBox(data::DecoderStack *decoder_stack,
 
     _widget->setLayout(_layout);
     parent->layout()->addWidget(_widget);
-   // setWidget(_widget);
-   // _widget->installEventFilter(this);
+ 
 }
 
 DecoderGroupBox::~DecoderGroupBox()
@@ -122,16 +121,7 @@ DecoderGroupBox::~DecoderGroupBox()
 }
 
 bool DecoderGroupBox::eventFilter(QObject *o, QEvent *e)
-{
-    /*
-    if(o == _widget && e->type() == QEvent::Resize) {
-        setMinimumWidth(_widget->minimumSizeHint().width() + verticalScrollBar()->width());
-        QScreen *screen=QGuiApplication::primaryScreen ();
-        QRect mm=screen->availableGeometry() ;
-        if (_widget->minimumSizeHint().height() < mm.height()/2)
-            setMinimumHeight(_widget->minimumSizeHint().height());
-    }
-    */
+{ 
 
     return false;
 }

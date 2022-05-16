@@ -24,15 +24,14 @@
 #ifndef DSVIEW_PV_DATA_LOGICSNAPSHOT_H
 #define DSVIEW_PV_DATA_LOGICSNAPSHOT_H
 
-#include <libsigrok4DSL/libsigrok.h>
-
+#include "libsigrok.h"
 #include "snapshot.h"
-
 #include <QString>
-
 #include <utility>
 #include <vector>
 #include <map>
+
+#define CHANNEL_MAX_COUNT 128
 
 namespace LogicSnapshotTest {
 class Pow2;
@@ -78,7 +77,7 @@ public:
     typedef std::pair<uint64_t, bool> EdgePair;
 
 private:
-    void init_all(); 
+    void init_all();
 
 public:
     LogicSnapshot();
@@ -117,9 +116,9 @@ public:
     int get_block_num();
     uint64_t get_block_size(int block_index);
     uint8_t *get_block_buf(int block_index, int sig_index, bool &sample);
-
-    bool pattern_search(int64_t start, int64_t end, bool nxt, int64_t& index,
-                        std::map<uint16_t, QString> pattern);
+ 
+    bool pattern_search(int64_t start, int64_t end, int64_t& index,
+                        std::map<uint16_t, QString> pattern, bool isNext);
 
 private:
     int get_ch_order(int sig_index);
@@ -190,18 +189,16 @@ private:
     uint64_t _block_num;
     uint8_t _byte_fraction;
     uint16_t _ch_fraction;
-    void    *_src_ptr;
-    void    *_dest_ptr;
-    bool    _is_file;
-    int     _last_write_order;
-    uint64_t    _last_index0;
-    uint64_t    _last_index1;    
+    void *_src_ptr;
+    void *_dest_ptr;
 
     std::vector<uint64_t> _sample_cnt;
     std::vector<uint64_t> _block_cnt;
     std::vector<uint64_t> _ring_sample_cnt;
     std::vector<uint64_t> _last_sample;
 
+    int _times;
+ 
 	friend class LogicSnapshotTest::Pow2;
 	friend class LogicSnapshotTest::Basic;
 	friend class LogicSnapshotTest::LargeData;
