@@ -67,7 +67,7 @@ DecoderOptionsDlg::~DecoderOptionsDlg()
     _bindings.clear();
 }
 
-void DecoderOptionsDlg::load_options(view::DecodeTrace *trace)
+void DecoderOptionsDlg::load_options(view::DecodeTrace *trace, bool isNew)
 {  
     assert(trace);
 
@@ -82,7 +82,8 @@ void DecoderOptionsDlg::load_options(view::DecodeTrace *trace)
     form->setLabelAlignment(Qt::AlignLeft);
     form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow); 
     dlg->layout()->addLayout(form);
-    dlg->setTitle(tr("Decoder Options"));
+
+    dlg->setTitle(tr("Decoder Options"));   
     
     //scroll pannel
     QWidget *scroll_pannel  = new QWidget();
@@ -154,9 +155,9 @@ void DecoderOptionsDlg::load_options(view::DecodeTrace *trace)
     update_decode_range(); // set default sample range
 
     form->addRow(_start_comboBox, new QLabel(
-                     tr("Decode start cursor from")));
+                     tr("The cursor for decode start time")));
     form->addRow(_end_comboBox, new QLabel(
-                     tr("Decode end cursor to")));
+                     tr("The cursor for decode end time")));
 
     // Add ButtonBox (OK/Cancel)
     QDialogButtonBox *button_box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel,
@@ -177,10 +178,10 @@ void DecoderOptionsDlg::load_options(view::DecodeTrace *trace)
     int w = tsize.width();
     int h = tsize.height();
 
-    double sk = QGuiApplication::primaryScreen()->devicePixelRatio();
+    float sk = QGuiApplication::primaryScreen()->logicalDotsPerInch() / 96;
     int srcHeight = QGuiApplication::primaryScreen()->availableSize().height();
     if (srcHeight > 600)
-        srcHeight = 600; 
+        srcHeight = 600;
 
     if (h * sk > srcHeight)
     {
