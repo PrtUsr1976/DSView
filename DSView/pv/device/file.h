@@ -25,6 +25,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QFile>
+#include <string.h>
 
 #include "devinst.h"
 
@@ -46,8 +47,6 @@ public:
 
 public:
     QString format_device_title();
-
-    static void ConvertFileName(QString fileName, char *out_name, int size);
 
 protected:
     const QString _path;
