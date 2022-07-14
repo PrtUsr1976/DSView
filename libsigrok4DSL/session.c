@@ -17,7 +17,6 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-#include "libsigrok.h"
 #include "libsigrok-internal.h"
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,10 +29,7 @@
 
 #undef LOG_PREFIX
 #define LOG_PREFIX "session: "
-
-
-char DS_RES_PATH[500] = {0}; 
-
+ 
 /**
  * @file
  *
@@ -661,7 +657,7 @@ static int _sr_session_source_add(GPollFD *pollfd, int timeout,
  * @return SR_OK upon success, SR_ERR_ARG upon invalid arguments, or
  *         SR_ERR_MALLOC upon memory allocation errors.
  */
-SR_API int sr_session_source_add(int fd, int events, int timeout,
+SR_PRIV int sr_session_source_add(int fd, int events, int timeout,
 		sr_receive_data_callback_t cb, const struct sr_dev_inst *sdi)
 {
 	GPollFD p;
@@ -683,7 +679,7 @@ SR_API int sr_session_source_add(int fd, int events, int timeout,
  * @return SR_OK upon success, SR_ERR_ARG upon invalid arguments, or
  *         SR_ERR_MALLOC upon memory allocation errors.
  */
-SR_API int sr_session_source_add_pollfd(GPollFD *pollfd, int timeout,
+SR_PRIV int sr_session_source_add_pollfd(GPollFD *pollfd, int timeout,
 		sr_receive_data_callback_t cb, const struct sr_dev_inst *sdi)
 {
     return _sr_session_source_add(pollfd, timeout, cb,
@@ -702,7 +698,7 @@ SR_API int sr_session_source_add_pollfd(GPollFD *pollfd, int timeout,
  * @return SR_OK upon success, SR_ERR_ARG upon invalid arguments, or
  *         SR_ERR_MALLOC upon memory allocation errors.
  */
-SR_API int sr_session_source_add_channel(GIOChannel *channel, int events,
+SR_PRIV int sr_session_source_add_channel(GIOChannel *channel, int events,
 		int timeout, sr_receive_data_callback_t cb, const struct sr_dev_inst *sdi)
 {
 	GPollFD p;
@@ -792,7 +788,7 @@ static int _sr_session_source_remove(gintptr poll_object)
  *         SR_ERR_MALLOC upon memory allocation errors, SR_ERR_BUG upon
  *         internal errors.
  */
-SR_API int sr_session_source_remove(int fd)
+SR_PRIV int sr_session_source_remove(int fd)
 {
 	return _sr_session_source_remove((gintptr)fd);
 }
@@ -806,7 +802,7 @@ SR_API int sr_session_source_remove(int fd)
  *         SR_ERR_MALLOC upon memory allocation errors, SR_ERR_BUG upon
  *         internal errors.
  */
-SR_API int sr_session_source_remove_pollfd(GPollFD *pollfd)
+SR_PRIV int sr_session_source_remove_pollfd(GPollFD *pollfd)
 {
 	return _sr_session_source_remove((gintptr)pollfd);
 }
@@ -820,22 +816,9 @@ SR_API int sr_session_source_remove_pollfd(GPollFD *pollfd)
  *         SR_ERR_MALLOC upon memory allocation errors, SR_ERR_BUG upon
  *         internal errors.
  */
-SR_API int sr_session_source_remove_channel(GIOChannel *channel)
+SR_PRIV int sr_session_source_remove_channel(GIOChannel *channel)
 {
 	return _sr_session_source_remove((gintptr)channel);
 }
-
-void sr_set_firmware_resource_dir(const char *dir)
-{
-	if (dir){
-		strcpy(DS_RES_PATH, dir);
-
-		int len = strlen(DS_RES_PATH);
-		if (DS_RES_PATH[len-1] != '/'){
-			DS_RES_PATH[len] = '/'; 
-			DS_RES_PATH[len + 1] = 0;
-		}
-	}
-}
-
+ 
 /** @} */
