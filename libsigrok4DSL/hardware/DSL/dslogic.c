@@ -357,7 +357,7 @@ static GSList *scan(GSList *options)
         if (!devc)
             return NULL;
         
-        sdi = sr_dev_inst_new(channel_modes[devc->ch_mode].mode, -1, SR_ST_INITIALIZING,
+        sdi = sr_dev_inst_new(channel_modes[devc->ch_mode].mode, SR_ST_INITIALIZING,
 			                prof->vendor, prof->model, prof->model_version);
         if (!sdi) {
             g_free(devc);
@@ -606,6 +606,9 @@ static int config_get(int id, GVariant **data, const struct sr_dev_inst *sdi,
     struct DSL_context *devc = sdi->priv;
     int ret;
 
+    assert(sdi);
+    assert(sdi->priv);
+
     ret = dsl_config_get(id, data, sdi, ch, cg);
     if (ret != SR_OK) {
         switch (id) {
@@ -721,6 +724,9 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
     int ret, num_probes = 0;
     struct sr_usb_dev_inst *usb;
     unsigned int i;
+
+    assert(sdi);
+    assert(sdi->priv);
 
     (void)cg;
 
@@ -1363,10 +1369,12 @@ static int dev_acquisition_start(struct sr_dev_inst *sdi, void *cb_data)
     /* Stop Previous GPIF acquisition */
     wr_cmd.header.dest = DSL_CTL_STOP;
     wr_cmd.header.size = 0;
+    
     if ((ret = command_ctl_wr(usb->devhdl, wr_cmd)) != SR_OK) {
         sr_err("%s: Stop DSLogic acquisition failed!", __func__);
         return ret;
-    } else {
+    } 
+    else {
         sr_info("%s: Stop Previous DSLogic acquisition!", __func__);
     }
 
