@@ -56,6 +56,8 @@ AnalogSignal::AnalogSignal(data::Analog *data, sr_channel *probe) :
     _typeWidth = 5;
     _colour = SignalColours[probe->index % countof(SignalColours)];
 
+    _signal_type = ANALOG_SIGNAL;
+
     GVariant *gvar;
     // channel bits
     gvar = session->get_device()->get_config(NULL, NULL, SR_CONF_UNIT_BITS);
@@ -103,6 +105,8 @@ AnalogSignal::AnalogSignal(view::AnalogSignal *s, pv::data::Analog *data, sr_cha
     _hover_point(QPointF(-1, -1)),
     _hover_value(0)
 {
+    _signal_type = ANALOG_SIGNAL;
+    
     _typeWidth = 5;
     _bits = s->get_bits();
     _ref_min = s->get_ref_min();

@@ -174,7 +174,8 @@ void SpectrumStack::calc_fft()
     pv::view::DsoSignal *dsoSig = NULL;
 
     for(auto s : _session->get_signals()) {
-        if ((dsoSig = dynamic_cast<view::DsoSignal*>(s))) {
+        if (s->signal_type() == DSO_SIGNAL) {
+            view::DsoSignal *dsoSig = (view::DsoSignal*)s;
             if (dsoSig->get_index() == _index && dsoSig->enabled()) {
                 data = dsoSig->dso_data();
                 break;
@@ -182,7 +183,7 @@ void SpectrumStack::calc_fft()
         }
     }
 
-    if (!data)
+    if (data == NULL)
         return;
 
     // Check we have a snapshot of data
