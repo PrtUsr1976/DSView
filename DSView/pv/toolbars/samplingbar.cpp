@@ -37,6 +37,7 @@
 #include "../deviceagent.h"
 #include "../ui/msgbox.h"
 #include "../ui/langresource.h"
+#include "../view/view.h"
 
 using std::map;
 using std::max;
@@ -69,6 +70,7 @@ namespace pv
             _last_device_handle = NULL_HANDLE;
             _last_device_index = -1;
             _next_switch_device = NULL_HANDLE;
+            _view = NULL;
 
             _session = session;
             _device_agent = _session->get_device();
@@ -238,14 +240,15 @@ namespace pv
             {
                 QString iconPath = GetIconPath();
                 _configure_button.setIcon(QIcon(iconPath + "/params.svg"));
-                QString icon1 = _session->is_repeat_mode() ? "moder.svg" : "modes.svg";
-                _mode_button.setIcon(QIcon(iconPath + "/" + icon1));
+            
                 QString icon2 = _session->is_working() ? "stop.svg" : "start.svg";
                 _run_stop_button.setIcon(QIcon(iconPath + "/" + icon2));
                 _instant_button.setIcon(QIcon(iconPath + "/single.svg"));
                 _action_single->setIcon(QIcon(iconPath + "/oneloop.svg"));
                 _action_repeat->setIcon(QIcon(iconPath + "/repeat.svg"));
                 _action_realtime->setIcon(QIcon(iconPath + "/update.svg"));
+
+                update_mode_icon();
             }
         }
 
@@ -881,6 +884,11 @@ namespace pv
                 }
             }
 
+            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_mode()){
+                if (_view != NULL)
+                    _view->auto_set_max_scale();
+            }
+
             _is_run_as_instant = false;
             _session->start_capture(false);
         }
@@ -891,8 +899,7 @@ namespace pv
             {
                 bool wait_upload = false;
 
-                if (_session->is_repeat_mode() == false)
-                {
+                if (_session->is_repeat_mode() == false){
                     GVariant *gvar = _device_agent->get_config(NULL, NULL, SR_CONF_WAIT_UPLOAD);
                     if (gvar != NULL)
                     {
@@ -900,57 +907,62 @@ namespace pv
                         g_variant_unref(gvar);
                     }
                 }
-                if (!wait_upload)
-                {
+                if (!wait_upload){
                     _session->stop_capture();
                 }
+
+                return;
             }
-            else
+            
+            
+            if (_device_agent->have_instance() == false)
             {
-                if (_device_agent->have_instance() == false)
+                dsv_info("%s", "Error! Have no device, can't to collect data.");
+                return;
+            }
+
+            commit_settings();
+
+            if (_device_agent->get_work_mode() == DSO)
+            {
+                GVariant *gvar = _device_agent->get_config(NULL, NULL, SR_CONF_ZERO);
+
+                if (gvar != NULL)
                 {
-                    dsv_info("%s", "Error! Have no device, can't to collect data.");
-                    return;
-                }
+                    bool zero = g_variant_get_boolean(gvar);
+                    g_variant_unref(gvar);
 
-                commit_settings();
-
-                if (_device_agent->get_work_mode() == DSO)
-                {
-                    GVariant *gvar = _device_agent->get_config(NULL, NULL, SR_CONF_ZERO);
-
-                    if (gvar != NULL)
+                    if (zero)
                     {
-                        bool zero = g_variant_get_boolean(gvar);
-                        g_variant_unref(gvar);
+                        dialogs::DSMessageBox msg(this);
+                        msg.mBox()->setText(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_A_CAL), "Auto Calibration"));
+                        msg.mBox()->setInformativeText(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_A_CAL_START), "Auto Calibration program will be started. Don't connect any probes. It can take a while!"));
 
-                        if (zero)
+                        msg.mBox()->addButton(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_OK), "Ok"), QMessageBox::AcceptRole);
+                        msg.mBox()->addButton(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_SKIP), "Skip"), QMessageBox::RejectRole);
+                        msg.mBox()->setIcon(QMessageBox::Warning);
+
+                        if (msg.exec())
                         {
-                            dialogs::DSMessageBox msg(this);
-                            msg.mBox()->setText(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_A_CAL), "Auto Calibration"));
-                            msg.mBox()->setInformativeText(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_A_CAL_START), "Auto Calibration program will be started. Don't connect any probes. It can take a while!"));
-
-                            msg.mBox()->addButton(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_OK), "Ok"), QMessageBox::AcceptRole);
-                            msg.mBox()->addButton(L_S(STR_PAGE_MSG,S_ID(IDS_MSG_SKIP), "Skip"), QMessageBox::RejectRole);
-                            msg.mBox()->setIcon(QMessageBox::Warning);
-
-                            if (msg.exec())
-                            {
-                                zero_adj();
-                            }
-                            else
-                            {
-                                _device_agent->set_config(NULL, NULL, SR_CONF_ZERO, g_variant_new_boolean(false));
-                                 update_view_status();
-                            }
-                            return;
+                            zero_adj();
                         }
+                        else
+                        {
+                            _device_agent->set_config(NULL, NULL, SR_CONF_ZERO, g_variant_new_boolean(false));
+                                update_view_status();
+                        }
+                        return;
                     }
                 }
-                
-                _is_run_as_instant = true;
-                _session->start_capture(true);
             }
+
+            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_mode()){
+                if (_view != NULL)
+                    _view->auto_set_max_scale();
+            }
+            
+            _is_run_as_instant = true;
+            _session->start_capture(true);        
         }
 
         void SamplingBar::on_device_selected()
@@ -1031,8 +1043,7 @@ namespace pv
                 else
                 {
 
-                    QString icon = _session->is_repeat_mode() ? "/moder.svg" : "/modes.svg";
-                    _mode_button.setIcon(QIcon(iconPath + icon));
+                    update_mode_icon();
                     _mode_action->setVisible(true);
                 }
                 _run_stop_action->setVisible(true);
@@ -1062,13 +1073,11 @@ namespace pv
             QAction *act = qobject_cast<QAction *>(sender());
 
             if (act == _action_single)
-            {
-                _mode_button.setIcon(QIcon(iconPath + "/modes.svg"));
+            { 
                 _session->set_operation_mode(OPT_SINGLE);
             }
             else if (act == _action_repeat)
-            {
-                _mode_button.setIcon(QIcon(iconPath + "/moder.svg"));
+            { 
                 pv::dialogs::Interval interval_dlg(this);
 
                 interval_dlg.set_interval(_session->get_repeat_intvl());
@@ -1081,10 +1090,11 @@ namespace pv
                 }
             }
             else if (act == _action_realtime)
-            {
-                _mode_button.setIcon(QIcon(iconPath + "/update.svg"));
+            { 
                 _session->set_operation_mode(OPT_REALTIME);
             }
+
+            update_mode_icon();
         }
 
         void SamplingBar::update_device_list()
@@ -1181,14 +1191,14 @@ namespace pv
                 _instant_button.setIcon(!bEnable ? QIcon(iconPath + "/stop.svg") : QIcon(iconPath + "/single.svg"));
             else
                 _run_stop_button.setIcon(!bEnable ? QIcon(iconPath + "/stop.svg") : QIcon(iconPath + "/start.svg"));
-
-            _mode_button.setIcon(_session->is_repeat_mode() == false ? QIcon(iconPath + "/modes.svg") : QIcon(iconPath + "/moder.svg"));
-
+ 
             retranslateUi();
 
             if (bEnable){
                 _is_run_as_instant = false;
-            }            
+            }
+
+            update_mode_icon();       
          }
 
          ds_device_handle SamplingBar::get_next_device_handle()
@@ -1196,6 +1206,18 @@ namespace pv
              ds_device_handle h = _next_switch_device;
              _next_switch_device = NULL_HANDLE;
              return h;
+         }
+
+         void SamplingBar::update_mode_icon()
+         {  
+            QString iconPath = GetIconPath();
+
+            if (_session->is_repeat_mode())
+                _mode_button.setIcon(QIcon(iconPath + "/moder.svg"));
+            else if (_session->is_realtime_mode())
+                _mode_button.setIcon(QIcon(iconPath + "/update.svg"));
+            else
+                _mode_button.setIcon(QIcon(iconPath + "/modes.svg")); 
          }
 
     } // namespace toolbars

@@ -48,7 +48,11 @@ namespace pv
     namespace device
     {
         class DevInst;
-    } 
+    }
+
+    namespace view{
+        class View;
+    }
 
     namespace dialogs
     {
@@ -87,6 +91,10 @@ namespace pv
             ds_device_handle get_next_device_handle();
             void update_sample_rate_selector();
 
+            inline void set_view(view::View *view){
+                _view = view;
+            }
+
         signals:
             void sig_store_session_data();
 
@@ -103,6 +111,7 @@ namespace pv
             void commit_settings();
             void setting_adj();
             void enable_toggle(bool enable);
+            void update_mode_icon();
 
         private slots:
             void on_mode();
@@ -144,8 +153,8 @@ namespace pv
             ds_device_handle    _last_device_handle;
             ds_device_handle    _next_switch_device;
             int                 _last_device_index;
-
             bool                _is_run_as_instant;
+            view::View          *_view;
         };
 
     } // namespace toolbars

@@ -85,6 +85,8 @@ namespace pv
         _data_lock = false;
         _data_updated = false;
         _opt_mode = OPT_SINGLE;
+        _rt_refresh_time_id = 0;
+        _rt_ck_refresh_time_id = 0;
 
         this->add_msg_listener(this);
 
@@ -113,6 +115,7 @@ namespace pv
         _feed_timer.SetCallback(std::bind(&SigSession::feed_timeout, this));
         _repeat_timer.SetCallback(std::bind(&SigSession::repeat_capture_wait_timeout, this));
         _repeat_wait_prog_timer.SetCallback(std::bind(&SigSession::repeat_wait_prog_timeout, this));
+        _refresh_rt_timer.SetCallback(std::bind(&SigSession::realtime_refresh_timeout, this));
     }
 
     SigSession::SigSession(SigSession &o)
@@ -374,6 +377,8 @@ namespace pv
         _trigger_flag = false;
         _trigger_ch = 0;
         _hw_replied = false;
+        _rt_refresh_time_id = 0;
+        _rt_ck_refresh_time_id = 0;
 
         int work_mode = _device_agent.get_work_mode();
         if (work_mode == DSO || work_mode == ANALOG)
@@ -465,6 +470,9 @@ namespace pv
         else
             _is_instant = instant;
 
+        set_cur_snap_samplerate(_device_agent.get_sample_rate());
+        set_cur_samplelimits(_device_agent.get_sample_limit());
+
         _callback->trigger_message(DSV_MSG_START_COLLECT_WORK_PREV);
 
         if (exec_capture())
@@ -472,6 +480,26 @@ namespace pv
             _capture_time_id++;
             _is_working = true;
             _callback->trigger_message(DSV_MSG_START_COLLECT_WORK);
+
+            if (_device_agent.get_work_mode() == LOGIC)
+            {
+                for (auto de : _decode_traces)
+                {
+                    de->decoder()->set_capture_end_flag(false);
+
+                    // On real-time mode, create the decode task when capture started.
+                    if (is_realtime_mode())
+                    {
+                        de->frame_ended();
+                        add_decode_task(de);
+                    }                
+                }
+            }
+
+            // Start a timer, for able to refresh the view per (1000 / 30)ms
+            if (is_realtime_mode()){
+                _refresh_rt_timer.Start(1000 / 30);
+            }
             return true;
         }
 
@@ -528,6 +556,7 @@ namespace pv
             _is_working = false;
             _repeat_timer.Stop();
             _repeat_wait_prog_timer.Stop();
+            _refresh_rt_timer.Stop();
             exit_capture();
             return;
         }
@@ -548,6 +577,7 @@ namespace pv
             _is_working = false;
             _repeat_timer.Stop();
             _repeat_wait_prog_timer.Stop();
+            _refresh_rt_timer.Stop();
 
             if (_repeat_hold_prg != 0 && is_repeat_mode()){
                 _repeat_hold_prg = 0;
@@ -635,7 +665,9 @@ namespace pv
 
         if (_data_updated)
         {
-            data_updated();
+            if (_device_agent.get_work_mode() != LOGIC)
+                data_updated();
+                
             _data_updated = false;
             _noData_cnt = 0;
             data_auto_unlock();
@@ -1241,12 +1273,11 @@ namespace pv
             _dso_data->snapshot()->capture_ended();
             _analog_data->snapshot()->capture_ended();
 
-            for (auto trace : _decode_traces)
-            {
-                trace->decoder()->frame_ended();
-                trace->frame_ended();
-                add_decode_task(trace);
-            }
+            int mode = _device_agent.get_work_mode();
+
+            // Post a message to start all decode tasks.
+            if (mode == LOGIC)
+               _callback->trigger_message(DSV_MSG_REV_END_PACKET);
 
             if (packet->status != SR_PKT_OK)
             {
@@ -1256,10 +1287,8 @@ namespace pv
 
             _callback->frame_ended();
 
-            if (_device_agent.get_work_mode() != LOGIC)
-            {
+            if (mode != LOGIC)
                 set_session_time(QDateTime::currentDateTime());
-            }
 
             break;
         }
@@ -1866,7 +1895,7 @@ namespace pv
 
         case DS_EV_INACTIVE_DEVICE_DETACH:
             _callback->trigger_message(DSV_MSG_DEVICE_LIST_UPDATED); // Update list only.
-            break;
+            break;    
 
         default:
             dsv_err("%s", "Error!Unknown device event.");
@@ -1933,7 +1962,7 @@ namespace pv
 
         case DSV_MSG_TRIG_NEXT_COLLECT:
             {
-                if (_is_working)
+                if (_is_working && is_repeat_mode())
                 {
                     if (_repeat_intvl > 0)
                     {
@@ -1963,6 +1992,24 @@ namespace pv
                 }
             }
             break;
+
+        case DSV_MSG_REV_END_PACKET:
+        {
+            if (_device_agent.get_work_mode() == LOGIC)
+            {
+                for (auto de : _decode_traces)
+                {
+                    de->decoder()->set_capture_end_flag(true);
+
+                    // If is not the real-time mode, try to create all decode tasks.
+                    if (is_realtime_mode() == false){ 
+                        de->frame_ended();
+                        add_decode_task(de);
+                    }               
+                }
+            }            
+        }
+        break;
 
         case DSV_MSG_COLLECT_END:   
             break;
@@ -1999,6 +2046,22 @@ namespace pv
             return true;
         }
         return false;
+    }
+
+    void SigSession::realtime_refresh_timeout()
+    {
+        _rt_refresh_time_id++;
+    }
+
+    bool SigSession::have_new_realtime_refresh(bool keep)
+    {
+        if (_rt_ck_refresh_time_id != _rt_refresh_time_id){
+            if (!keep){
+                _rt_ck_refresh_time_id = _rt_refresh_time_id;
+            }
+            return true;
+        }
+        return false;    
     }
 
 } // namespace pv
