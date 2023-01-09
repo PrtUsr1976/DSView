@@ -35,7 +35,6 @@ SR_PRIV int dsl_secuWrite(const struct sr_dev_inst *sdi, uint16_t cmd, uint16_t 
 SR_PRIV gboolean dsl_isSecuReady(const struct sr_dev_inst *sdi);
 SR_PRIV gboolean dsl_isSecuPass(const struct sr_dev_inst *sdi);
 SR_PRIV uint16_t dsl_secuRead(const struct sr_dev_inst *sdi);
-SR_PRIV int dsl_secuCheck(const struct sr_dev_inst *sdi, uint16_t* encryption, int steps);
 
 static const int32_t probeOptions[] = {
     SR_CONF_PROBE_COUPLING,
@@ -197,12 +196,12 @@ SR_PRIV const GSList *dsl_mode_list(const struct sr_dev_inst *sdi)
 {
     struct DSL_context *devc;
     GSList *l = NULL;
-    unsigned int i;
+    unsigned int i; 
 
     devc = sdi->priv;
     for (i = 0; i < ARRAY_SIZE(sr_mode_list); i++) {
         if (devc->profile->dev_caps.mode_caps & (1 << i))
-            l = g_slist_append(l, &sr_mode_list[i]);
+            l = g_slist_append(l, &sr_mode_list[i]);    
     }
 
     return l;

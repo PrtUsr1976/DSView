@@ -219,6 +219,8 @@ static struct DSL_context *DSLogic_dev_new(const struct DSL_profile *prof)
     struct DSL_context *devc;
     unsigned int i;
 
+    assert(prof);
+
     if (!(devc = g_try_malloc(sizeof(struct DSL_context)))) {
         sr_err("Device context malloc failed.");
 		return NULL;
@@ -232,15 +234,15 @@ static struct DSL_context *DSLogic_dev_new(const struct DSL_profile *prof)
     devc->channel = NULL;
     devc->profile = prof;
 	devc->fw_updated = 0;
-    devc->cur_samplerate = devc->profile->dev_caps.default_samplerate;
-    devc->limit_samples = devc->profile->dev_caps.default_samplelimit;
+    devc->cur_samplerate = prof->dev_caps.default_samplerate;
+    devc->limit_samples = prof->dev_caps.default_samplelimit;
     devc->clock_type = FALSE;
     devc->clock_edge = FALSE;
     devc->rle_mode = FALSE;
     devc->instant = FALSE;
 	devc->op_mode = OP_STREAM;
     devc->test_mode = SR_TEST_NONE;
-	devc->ch_mode = devc->profile->dev_caps.default_channelmode;
+	devc->ch_mode = prof->dev_caps.default_channelmode;
     devc->stream = (devc->op_mode == OP_STREAM);
     devc->buf_options = SR_BUF_UPLOAD;
     devc->th_level = SR_TH_3V3;
@@ -1090,7 +1092,11 @@ static int config_set(int id, GVariant *data, struct sr_dev_inst *sdi,
     } 
     else if (id == SR_CONF_VTH) {
         devc->vth = g_variant_get_double(data);
-        ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*255));
+
+        if (devc->profile->dev_caps.feature_caps & CAPS_FEATURE_MAX25_VTH)
+            ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*(2.5/3.3)*255));
+        else
+            ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*255));
     } 
     else if (id == SR_CONF_MAX_HEIGHT) {
         stropt = g_variant_get_string(data, NULL);
@@ -1255,9 +1261,12 @@ static int dev_open(struct sr_dev_inst *sdi)
 
     devc = sdi->priv;
 
-    if ((ret = dsl_dev_open(di, sdi, &fpga_done)) == SR_OK) {
+    if ((ret = dsl_dev_open(di, sdi, &fpga_done)) == SR_OK) {        
+        if (devc->profile->dev_caps.feature_caps & CAPS_FEATURE_MAX25_VTH)
+            ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*(2.5/3.3)*255));
+        else
+            ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*255));
         // set threshold
-        ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*255));
         if (devc->profile->dev_caps.feature_caps & CAPS_FEATURE_ADF4360) {
             dsl_config_adc(sdi, adc_clk_init_500m);
         }

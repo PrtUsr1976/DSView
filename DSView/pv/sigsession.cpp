@@ -25,11 +25,8 @@
 #include "sigsession.h"
 #include "mainwindow.h"
 
-#include "data/analog.h"
 #include "data/analogsnapshot.h"
-#include "data/dso.h"
 #include "data/dsosnapshot.h"
-#include "data/logic.h"
 #include "data/logicsnapshot.h"
 #include "data/decoderstack.h"
 #include "data/decode/decoder.h"
@@ -61,6 +58,18 @@
 
 namespace pv
 {
+    SessionData::SessionData()
+    {
+        _cur_snap_samplerate = 0;
+        _cur_samplelimits = 0;
+    }
+
+    void SessionData::clear()
+    {
+        logic.clear();
+        analog.clear();
+        dso.clear();
+    }
 
     // TODO: This should not be necessary
     SigSession *SigSession::_session = NULL;
@@ -83,7 +92,14 @@ namespace pv
         _data_updated = false;
         _opt_mode = OPT_SINGLE;
         _rt_refresh_time_id = 0;
-        _rt_ck_refresh_time_id = 0; 
+        _rt_ck_refresh_time_id = 0;
+        _view_data = NULL;
+        _capture_data = NULL;
+
+        _data_list.push_back(new SessionData());
+        _data_list.push_back(new SessionData());
+        _view_data = _data_list[0];
+        _capture_data = _data_list[0];
 
         this->add_msg_listener(this);
 
@@ -91,7 +107,6 @@ namespace pv
 
         _lissajous_trace = NULL;
         _math_trace = NULL;
-        _dso_feed = false;
         _stop_scale = 1;
         _is_decoding = false;
         _bClose = false;
@@ -101,11 +116,6 @@ namespace pv
         _repeat_wait_prog_step = 10;
 
         _device_agent.set_callback(this);
-
-        // Create snapshots & data containers
-        _logic_data = new data::Logic(new data::LogicSnapshot());
-        _dso_data = new data::Dso(new data::DsoSnapshot());
-        _analog_data = new data::Analog(new data::AnalogSnapshot());
 
         _feed_timer.SetCallback(std::bind(&SigSession::feed_timeout, this));
         _repeat_timer.SetCallback(std::bind(&SigSession::repeat_capture_wait_timeout, this));
@@ -120,6 +130,11 @@ namespace pv
 
     SigSession::~SigSession()
     {
+        for(auto p : _data_list){
+            p->clear();
+            delete p;
+        }
+        _data_list.clear();
     }
 
     bool SigSession::init()
@@ -212,10 +227,13 @@ namespace pv
 
         clear_all_decoder();
 
+        _view_data->clear();
+        _capture_data->clear();
+
         init_signals();
 
-        _cur_snap_samplerate = _device_agent.get_sample_rate();
-        _cur_samplelimits = _device_agent.get_sample_limit();
+        _capture_data->_cur_snap_samplerate = _device_agent.get_sample_rate();
+        _capture_data->_cur_samplelimits = _device_agent.get_sample_limit();
 
         if (_device_agent.get_work_mode() == DSO)
             _opt_mode = OPT_REPEAT;
@@ -302,7 +320,11 @@ namespace pv
     uint64_t SigSession::cur_snap_samplerate()
     {
         // samplerate for current snapshot
-        return _cur_snap_samplerate;
+        return _capture_data->_cur_snap_samplerate;
+    }
+
+    uint64_t SigSession::cur_samplelimits(){
+        return _capture_data->_cur_samplelimits;
     }
 
     double SigSession::cur_sampletime()
@@ -323,28 +345,25 @@ namespace pv
     void SigSession::set_cur_snap_samplerate(uint64_t samplerate)
     {
         assert(samplerate != 0);
-        _cur_snap_samplerate = samplerate;
-        // sample rate for all SignalData
-        // Logic/Analog/Dso
-        if (_logic_data)
-            _logic_data->set_samplerate(_cur_snap_samplerate);
-        if (_analog_data)
-            _analog_data->set_samplerate(_cur_snap_samplerate);
-        if (_dso_data)
-            _dso_data->set_samplerate(_cur_snap_samplerate);
+        
+        _capture_data->_cur_snap_samplerate = samplerate;
+        _capture_data->get_logic()->set_samplerate(samplerate);
+        _capture_data->get_analog()->set_samplerate(samplerate);
+        _capture_data->get_dso()->set_samplerate(samplerate);
   
         // DecoderStack
         for (auto d : _decode_traces)
         {
-            d->decoder()->set_samplerate(_cur_snap_samplerate);
+            d->decoder()->set_samplerate(samplerate);
         }
 
         // Math
         if (_math_trace && _math_trace->enabled())
             _math_trace->get_math_stack()->set_samplerate(_device_agent.get_sample_rate());
         // SpectrumStack
-        for (auto m : _spectrum_traces)
-            m->get_spectrum_stack()->set_samplerate(_cur_snap_samplerate);
+        for (auto m : _spectrum_traces){
+            m->get_spectrum_stack()->set_samplerate(samplerate);
+        }
 
         _callback->cur_snap_samplerate_changed();
     }
@@ -352,7 +371,7 @@ namespace pv
     void SigSession::set_cur_samplelimits(uint64_t samplelimits)
     {
         assert(samplelimits != 0);
-        _cur_samplelimits = samplelimits;
+        _capture_data->_cur_samplelimits = samplelimits;
     }
 
     void SigSession::capture_init()
@@ -364,24 +383,30 @@ namespace pv
         set_cur_snap_samplerate(_device_agent.get_sample_rate());
         set_cur_samplelimits(_device_agent.get_sample_limit());
         set_stop_scale(1);
+
         _data_updated = false;
         _trigger_flag = false;
         _trigger_ch = 0;
         _hw_replied = false;
         _rt_refresh_time_id = 0;
-        _rt_ck_refresh_time_id = 0;
-
-        int work_mode = _device_agent.get_work_mode();
-        if (work_mode == DSO || work_mode == ANALOG)
-            _feed_timer.Start(FeedInterval);
-        else
-            _feed_timer.Stop();
-
+        _rt_ck_refresh_time_id = 0; 
         _noData_cnt = 0;
         _data_lock = false;
 
-        // container init
-        container_init();
+        // Init data container
+        _capture_data->clear();
+
+        int mode = _device_agent.get_work_mode();
+        if (mode == DSO)
+        { 
+            for (auto m : _spectrum_traces){ 
+                m->get_spectrum_stack()->init();
+            }
+
+            if (_math_trace){
+                _math_trace->get_math_stack()->init();
+            }
+        }   
 
         // update current hw offset
         for (auto s : _signals)
@@ -395,36 +420,12 @@ namespace pv
                 analogSig->set_zero_ratio(analogSig->get_zero_ratio());
             }
         }
-    }
 
-    void SigSession::container_init()
-    {
-        // Logic
-        if (_logic_data)
-            _logic_data->init();
- 
-        // Dso
-        if (_analog_data)
-            _analog_data->init();
-
-        // Analog
-        if (_dso_data)
-            _dso_data->init();
-
-        // SpectrumStack
-        for (auto m : _spectrum_traces)
-        { 
-            m->get_spectrum_stack()->init();
-        }
-
-        if (_math_trace)
-            _math_trace->get_math_stack()->init();
-
-        // DecoderStack
-        for (auto d : _decode_traces)
-        {
-            d->decoder()->init();
-        }
+        // Start timer 
+        if (mode == DSO || mode == ANALOG)
+            _feed_timer.Start(FeedInterval);
+        else
+            _feed_timer.Stop();
     }
 
     bool SigSession::start_capture(bool instant)
@@ -451,6 +452,15 @@ namespace pv
             return false;
         }
 
+        int run_dex = 0;
+        clear_all_decode_task(run_dex);
+        
+        // If switch the data buffer
+        if (_view_data != _capture_data){
+            _capture_data->clear();
+            _capture_data = _view_data;
+        }
+
         // update setting
         if (_device_agent.is_file())
             _is_instant = true;
@@ -462,30 +472,13 @@ namespace pv
 
         _callback->trigger_message(DSV_MSG_START_COLLECT_WORK_PREV);
 
-        get_dso_data()->set_threshold(0); // Reset threshold value
-
         if (exec_capture())
         {   
             _capture_time_id++;
             _is_working = true;
-            _callback->trigger_message(DSV_MSG_START_COLLECT_WORK);
+            _callback->trigger_message(DSV_MSG_START_COLLECT_WORK);           
 
-            if (_device_agent.get_work_mode() == LOGIC)
-            {
-                for (auto de : _decode_traces)
-                {
-                    de->decoder()->set_capture_end_flag(false);
-
-                    // On real-time mode, create the decode task when capture started.
-                    if (is_realtime_mode())
-                    {
-                        de->frame_ended();
-                        add_decode_task(de);
-                    }                
-                }
-            }
-
-            // Start a timer, for able to refresh the view per (1000 / 30)ms
+            // Start a timer, for able to refresh the view per (1000 / 30)ms on real-time mode.
             if (is_realtime_mode()){
                 _refresh_rt_timer.Start(1000 / 30);
             }
@@ -502,19 +495,18 @@ namespace pv
             dsv_err("%s", "Error!Device is running.");
             return false;
         }
-
-        // Clear the previous decoder tasks.
-        int run_dex = 0;
-        clear_all_decode_task(run_dex);
-
-        // reset measure of dso signal
-        for (auto s : _signals)
-        { 
-            if (s->signal_type() == DSO_SIGNAL){
-                view::DsoSignal *dsoSig = (view::DsoSignal*)s;
-                dsoSig->set_mValid(false);
+        
+        int mode = _device_agent.get_work_mode();
+        if (mode == DSO || mode == ANALOG)
+        {   
+            // reset measure of dso signal
+            for (auto s : _signals){ 
+                if (s->signal_type() == DSO_SIGNAL){
+                    view::DsoSignal *dsoSig = (view::DsoSignal*)s;
+                    dsoSig->set_mValid(false);
+                }
             }
-        }
+        }     
 
         if (_device_agent.have_enabled_channel() == false)
         {
@@ -528,6 +520,29 @@ namespace pv
         {
             dsv_err("%s", "Start collect error!");
             return false;
+        }
+
+        if (mode == LOGIC)
+        {   
+            // On repeate mode, the last data can use to decode, so can't remove the current decode task.
+            // And on this mode, the decode task will be created when capture end.
+            if (is_repeat_mode() == false){
+                int run_dex = 0;
+                clear_all_decode_task(run_dex);
+                clear_decode_result();
+            }
+
+            for (auto de : _decode_traces)
+            {
+                de->decoder()->set_capture_end_flag(false);
+
+                // On real-time mode, create the decode task when capture started.
+                if (is_realtime_mode())
+                {
+                    de->frame_ended();
+                    add_decode_task(de);
+                }                
+            }
         }
 
         return true;
@@ -612,8 +627,10 @@ namespace pv
                             ((uint64_t)status.captured_cnt2 << 16) +
                             ((uint64_t)status.captured_cnt3 << 24) +
                             (captured_cnt << 32));
+
             if (_device_agent.get_work_mode() == DSO)
                 captured_cnt = captured_cnt * _signals.size() / get_ch_num(SR_CHANNEL_DSO);
+                
             if (triggered)
                 progress = (sample_limits - captured_cnt) * 100.0 / sample_limits;
             else
@@ -626,19 +643,7 @@ namespace pv
     std::vector<view::Signal *> &SigSession::get_signals()
     {
         return _signals;
-    }
-
-    std::set<data::SignalData *> SigSession::get_data()
-    {
-        std::set<data::SignalData *> data;
-
-        for (auto s : _signals)
-        { 
-            data.insert(s->data());
-        }
-
-        return data;
-    }
+    } 
 
     void SigSession::check_update()
     {
@@ -663,11 +668,8 @@ namespace pv
         }
     }
 
-
     void SigSession::init_signals()
-    {
-        assert(!_is_working);
-
+    { 
         if (_device_agent.have_instance() == false)
         {
             assert(false);
@@ -713,20 +715,20 @@ namespace pv
             {
             case SR_CHANNEL_LOGIC:
                 if (probe->enabled){
-                    view::Signal *signal = new view::LogicSignal(_logic_data, probe);
+                    view::Signal *signal = new view::LogicSignal(_view_data->get_logic(), probe);
                     sigs.push_back(signal);
                 }
                 break;
 
             case SR_CHANNEL_DSO:{
-                    view::Signal *signal = new view::DsoSignal(_dso_data, probe);
+                    view::Signal *signal = new view::DsoSignal(_view_data->get_dso(), probe);
                     sigs.push_back(signal);
                 }
                 break;
 
             case SR_CHANNEL_ANALOG:
                 if (probe->enabled){
-                    view::Signal *signal = new view::AnalogSignal(_analog_data, probe);
+                    view::Signal *signal = new view::AnalogSignal(_view_data->get_analog(), probe);
                     sigs.push_back(signal);
                 }
                 break;
@@ -775,7 +777,7 @@ namespace pv
                         {                            
                             if ((*i)->signal_type() == LOGIC_SIGNAL){
                                 view::LogicSignal *logicSig = (view::LogicSignal*)(*i);
-                                signal = new view::LogicSignal(logicSig, _logic_data, probe);
+                                signal = new view::LogicSignal(logicSig, _view_data->get_logic(), probe);
                             }
                                
                             break;
@@ -784,7 +786,7 @@ namespace pv
                     }
                     if (signal == NULL)
                     {
-                        signal = new view::LogicSignal(_logic_data, probe);
+                        signal = new view::LogicSignal(_view_data->get_logic(), probe);
                     }
                 }
                 break;
@@ -799,7 +801,7 @@ namespace pv
                         {
                             if ((*i)->signal_type() == ANALOG_SIGNAL){
                                 view::AnalogSignal *analogSig = (view::AnalogSignal*)(*i);
-                                signal = new view::AnalogSignal(analogSig, _analog_data, probe);
+                                signal = new view::AnalogSignal(analogSig, _view_data->get_analog(), probe);
                             }                               
                             break;
                         }
@@ -807,7 +809,7 @@ namespace pv
                     }
                     if (signal == NULL)
                     {
-                        signal = new view::AnalogSignal(_analog_data, probe);
+                        signal = new view::AnalogSignal(_view_data->get_analog(), probe);
                     }
                 }
                 break;
@@ -831,34 +833,21 @@ namespace pv
         ds_lock_guard lock(_data_mutex);
 
         _data_lock = true;
+        _view_data->get_logic()->init();
 
-        if (_logic_data)
-        {
-            _logic_data->init();
+        clear_decode_result();
 
-            for (auto d : _decode_traces)
-            {
-                d->decoder()->init();
-            }
+        _view_data->get_dso()->init();
+       
+        for (auto m : _spectrum_traces)
+        { 
+            m->get_spectrum_stack()->init();
         }
 
-        if (_dso_data)
-        {
-            _dso_data->init();
-            // SpectrumStack
-            for (auto m : _spectrum_traces)
-            { 
-                m->get_spectrum_stack()->init();
-            }
+        if (_math_trace)
+            _math_trace->get_math_stack()->init();
 
-            if (_math_trace)
-                _math_trace->get_math_stack()->init();
-        }
-
-        if (_analog_data)
-        {
-            _analog_data->init();
-        }
+        _view_data->get_analog()->init();
 
         _out_timer.TimeOut(holdtime, std::bind(&SigSession::feed_timeout, this));
         _data_updated = true;
@@ -938,24 +927,17 @@ namespace pv
         }
     }
 
-    void SigSession::feed_in_logic(const sr_datafeed_logic &logic)
+    void SigSession::feed_in_logic(const sr_datafeed_logic &o)
     {
-        if (!_logic_data || _logic_data->snapshot()->memory_failed())
+        if (_capture_data->get_logic()->memory_failed())
         {
             dsv_err("%s", "Unexpected logic packet");
             return;
-        }
+        }       
 
-        if (logic.data_error == 1)
+        if (_capture_data->get_logic()->last_ended())
         {
-            _error = Test_data_err;
-            _error_pattern = logic.error_pattern;
-            _callback->session_error();
-        }
-
-        if (_logic_data->snapshot()->last_ended())
-        {
-            _logic_data->snapshot()->first_payload(logic, _device_agent.get_sample_limit(), _device_agent.get_channels());
+            _capture_data->get_logic()->first_payload(o, _device_agent.get_sample_limit(), _device_agent.get_channels());
             // @todo Putting this here means that only listeners querying
             // for logic will be notified. Currently the only user of
             // frame_began is DecoderStack, but in future we need to signal
@@ -965,49 +947,51 @@ namespace pv
         else
         {
             // Append to the existing data snapshot
-            _logic_data->snapshot()->append_payload(logic);
+            _capture_data->get_logic()->append_payload(o);
         }
 
-        if (_logic_data->snapshot()->memory_failed())
+        if (_capture_data->get_logic()->memory_failed())
         {
             _error = Malloc_err;
             _callback->session_error();
             return;
         }
 
-        receive_data(logic.length * 8 / get_ch_num(SR_CHANNEL_LOGIC));
+        set_receive_data_len(o.length * 8 / get_ch_num(SR_CHANNEL_LOGIC));
 
         _data_updated = true;
     }
 
-    void SigSession::feed_in_dso(const sr_datafeed_dso &dso)
+    void SigSession::feed_in_dso(const sr_datafeed_dso &o)
     {
-        if (!_dso_data || _dso_data->snapshot()->memory_failed())
+        if (_capture_data->get_dso()->memory_failed())
         {
             dsv_err("%s", "Unexpected dso packet");
             return; // This dso packet was not expected.
         }
 
-        if (_dso_data->snapshot()->last_ended())
-        {
-            std::map<int, bool> sig_enable;
+        if (_capture_data->get_dso()->last_ended())
+        { 
             // reset scale of dso signal
             for (auto s : _signals)
             { 
                 if (s->signal_type() == DSO_SIGNAL){   
                     view::DsoSignal *dsoSig = (view::DsoSignal*)s;
-                    dsoSig->set_scale(dsoSig->get_view_rect().height());
-                    sig_enable[dsoSig->get_index()] = dsoSig->enabled();
+                    dsoSig->set_scale(dsoSig->get_view_rect().height()); 
                 }
             }
 
             // first payload
-            _dso_data->snapshot()->first_payload(dso, _device_agent.get_sample_limit(), sig_enable, _is_instant);
+            _capture_data->get_dso()->first_payload(o, 
+                    _device_agent.get_sample_limit(), 
+                    _device_agent.get_channels(),
+                    _is_instant,
+                    _device_agent.is_file());
         }
         else
         {
             // Append to the existing data snapshot
-            _dso_data->snapshot()->append_payload(dso);
+            _capture_data->get_dso()->append_payload(o);
         }
 
         for (auto s : _signals)
@@ -1018,13 +1002,13 @@ namespace pv
             }                
         }
 
-        if (dso.num_samples != 0)
+        if (o.num_samples != 0)
         {
             // update current sample rate
             set_cur_snap_samplerate(_device_agent.get_sample_rate());
         }
 
-        if (_dso_data->snapshot()->memory_failed())
+        if (_capture_data->get_dso()->memory_failed())
         {
             _error = Malloc_err;
             _callback->session_error();
@@ -1045,11 +1029,11 @@ namespace pv
             _math_trace->get_math_stack()->calc_math();
         }
 
-        _trigger_flag = dso.trig_flag;
-        _trigger_ch = dso.trig_ch;
+        _trigger_flag = o.trig_flag;
+        _trigger_ch = o.trig_ch;
 
         //Trigger update()
-        receive_data(dso.num_samples);
+        set_receive_data_len(o.num_samples);
 
         if (!_is_instant)
         {
@@ -1059,15 +1043,15 @@ namespace pv
         _data_updated = true;
     }
 
-    void SigSession::feed_in_analog(const sr_datafeed_analog &analog)
+    void SigSession::feed_in_analog(const sr_datafeed_analog &o)
     {
-        if (!_analog_data || _analog_data->snapshot()->memory_failed())
+        if (_capture_data->get_analog()->memory_failed())
         {
             dsv_err("%s", "Unexpected analog packet");
             return; // This analog packet was not expected.
         }
 
-        if (_analog_data->snapshot()->last_ended())
+        if (_capture_data->get_analog()->last_ended())
         {
             // reset scale of analog signal
             for (auto s : _signals)
@@ -1079,22 +1063,22 @@ namespace pv
             }
 
             // first payload
-            _analog_data->snapshot()->first_payload(analog, _device_agent.get_sample_limit(), _device_agent.get_channels());
+            _capture_data->get_analog()->first_payload(o, _device_agent.get_sample_limit(), _device_agent.get_channels());
         }
         else
         {
             // Append to the existing data snapshot
-            _analog_data->snapshot()->append_payload(analog);
+            _capture_data->get_analog()->append_payload(o);
         }
 
-        if (_analog_data->snapshot()->memory_failed())
+        if (_capture_data->get_analog()->memory_failed())
         {
             _error = Malloc_err;
             _callback->session_error();
             return;
         }
 
-        receive_data(analog.num_samples);
+        set_receive_data_len(o.num_samples);
         _data_updated = true;
     }
 
@@ -1160,26 +1144,28 @@ namespace pv
         }
         case SR_DF_END:
         {
-            _logic_data->snapshot()->capture_ended();
-            _dso_data->snapshot()->capture_ended();
-            _analog_data->snapshot()->capture_ended();
-
-            int mode = _device_agent.get_work_mode();
-
-            // Post a message to start all decode tasks.
-            if (mode == LOGIC)
-               _callback->trigger_message(DSV_MSG_REV_END_PACKET);
+            _capture_data->get_logic()->capture_ended();
+            _capture_data->get_dso()->capture_ended();
+            _capture_data->get_analog()->capture_ended();
 
             if (packet->status != SR_PKT_OK)
             {
                 _error = Pkt_data_err;
                 _callback->session_error();
             }
+            else
+            {
+                int mode = _device_agent.get_work_mode();
 
-            _callback->frame_ended();
-
-            if (mode != LOGIC)
-                set_session_time(QDateTime::currentDateTime());
+                // Post a message to start all decode tasks.
+                if (mode == LOGIC){
+                    _callback->trigger_message(DSV_MSG_REV_END_PACKET);
+                }
+                else{
+                    set_session_time(QDateTime::currentDateTime());
+                    _callback->frame_ended();
+                }                     
+            }           
 
             break;
         }
@@ -1427,7 +1413,7 @@ namespace pv
     void SigSession::lissajous_rebuild(bool enable, int xindex, int yindex, double percent)
     {
         DESTROY_OBJECT(_lissajous_trace);
-        _lissajous_trace = new view::LissajousTrace(enable, _dso_data, xindex, yindex, percent);
+        _lissajous_trace = new view::LissajousTrace(enable, _view_data->get_dso(), xindex, yindex, percent);
         signals_changed();
     }
 
@@ -1449,9 +1435,12 @@ namespace pv
 
         if (_math_trace && _math_trace->enabled())
         {
-            _math_trace->get_math_stack()->set_samplerate(_dso_data->samplerate());
-            _math_trace->get_math_stack()->realloc(_device_agent.get_sample_limit());
-            _math_trace->get_math_stack()->calc_math();
+            int rt = _view_data->get_dso()->samplerate();
+            if (rt > 0){
+                _math_trace->get_math_stack()->set_samplerate(rt);
+                _math_trace->get_math_stack()->realloc(_device_agent.get_sample_limit());
+                _math_trace->get_math_stack()->calc_math();
+            }           
         }
         signals_changed();
     }
@@ -1487,11 +1476,11 @@ namespace pv
     data::Snapshot *SigSession::get_snapshot(int type)
     {
         if (type == SR_CHANNEL_LOGIC)
-            return _logic_data->snapshot();
+            return _view_data->get_logic();
         else if (type == SR_CHANNEL_ANALOG)
-            return _analog_data->snapshot();
+            return _view_data->get_analog();
         else if (type == SR_CHANNEL_DSO)
-            return _dso_data->snapshot();
+            return _view_data->get_dso();
         else
             return NULL;
     }
@@ -1596,9 +1585,7 @@ namespace pv
         for (auto trace : _decode_traces)
         {
             if (trace != runningTrace)
-            {
                 delete trace;
-            }
         }
         _decode_traces.clear();
 
@@ -1698,11 +1685,11 @@ namespace pv
     {
         int mode = _device_agent.get_work_mode();
         if (mode == ANALOG)
-            return _analog_data->snapshot();
+            return _view_data->get_analog();
         else if (mode == DSO)
-            return _dso_data->snapshot();
+            return _view_data->get_dso();
         else
-            return _logic_data->snapshot();
+            return _view_data->get_logic();
     }
 
     void SigSession::device_lib_event_callback(int event)
@@ -1727,13 +1714,15 @@ namespace pv
         {
         case DS_EV_DEVICE_RUNNING:
             _device_status = ST_RUNNING;
-            receive_data(0);
+            set_receive_data_len(0);
             break;
 
         case DS_EV_DEVICE_STOPPED:
             _device_status = ST_STOPPED;
             // Confirm that SR_DF_END was received
-            if (!_logic_data->snapshot()->last_ended() || !_dso_data->snapshot()->last_ended() || !_analog_data->snapshot()->last_ended())
+            if (   !_capture_data->get_logic()->last_ended() 
+                || !_capture_data->get_dso()->last_ended()
+                || !_capture_data->get_analog()->last_ended())
             {
                 dsv_err("%s", "Error!The data is not completed.");
                 assert(false);
@@ -1750,11 +1739,13 @@ namespace pv
         {
             _callback->trigger_message(DSV_MSG_COLLECT_END);
 
-            if (_logic_data->snapshot()->last_ended() == false)
+            if (_capture_data->get_logic()->last_ended() == false)
                 dsv_err("%s", "The collected data is error!");
-            if (_dso_data->snapshot()->last_ended() == false)
+
+            if (_capture_data->get_dso()->last_ended() == false)
                 dsv_err("%s", "The collected data is error!");
-            if (_analog_data->snapshot()->last_ended() == false)
+
+            if (_capture_data->get_analog()->last_ended() == false)
                 dsv_err("%s", "The collected data is error!");
 
             // trigger next collect
@@ -1888,17 +1879,47 @@ namespace pv
         {
             if (_device_agent.get_work_mode() == LOGIC)
             {
+                // On repeate mode, remove the current decode task when capture ended.
+                if (is_repeat_mode()){
+                    int run_dex = 0;
+                    //Stop all old task.
+                    clear_all_decode_task(run_dex);
+                    clear_decode_result();
+
+                    // Change the captrue data container.
+                    int buf_index = 0;
+                    for(int i=0; i<(int)_data_list.size(); i++){
+                        if (_data_list[i] == _capture_data){
+                            buf_index = i;
+                            break;
+                        }
+                    }
+                    _view_data = _capture_data;
+                    buf_index = (buf_index + 1) % 2;
+
+                    _capture_data = _data_list[buf_index];
+                    _capture_data->clear();
+
+                    set_cur_snap_samplerate(_device_agent.get_sample_rate());
+                    set_cur_samplelimits(_device_agent.get_sample_limit());
+
+                    attach_data_to_signal(_view_data);  
+                }
+
                 for (auto de : _decode_traces)
                 {
                     de->decoder()->set_capture_end_flag(true);
 
-                    // If is not the real-time mode, try to create all decode tasks.
+                    // On real-time mode, the decode task have be created when capture start, 
+                    // so not need to create new decode task here.
                     if (is_realtime_mode() == false){ 
                         de->frame_ended();
                         add_decode_task(de);
-                    }               
+                    }
                 }
-            }            
+
+                _callback->frame_ended();
+            }
         }
         break;
 
@@ -1915,11 +1936,17 @@ namespace pv
     bool SigSession::switch_work_mode(int mode)
     {
         assert(!_is_working);
+        int cur_mode = _device_agent.get_work_mode();
 
-        if (_device_agent.get_work_mode() != mode)
+        if (cur_mode != mode)
         {  
             GVariant *val = g_variant_new_int16(mode);
             _device_agent.set_config(NULL, NULL, SR_CONF_DEVICE_MODE, val);
+
+            if (cur_mode == LOGIC){
+                int run_dex = 0;
+                clear_all_decode_task(run_dex);
+            } 
 
             init_signals();
             dsv_info("%s", "Work mode is changed.");
@@ -1954,19 +1981,39 @@ namespace pv
         return false;    
     }
 
-    data::LogicSnapshot* SigSession::get_logic_data()
+    void SigSession::clear_decode_result()
     {
-        return _logic_data->snapshot();
+        for (auto d : _decode_traces)
+        {
+            d->decoder()->init();
+        }
     }
 
-    data::AnalogSnapshot* SigSession::get_analog_data()
+    void SigSession::attach_data_to_signal(SessionData *data)
     {
-        return _analog_data->snapshot();
-    }
+        assert(data);
 
-    data::DsoSnapshot* SigSession::get_dso_data()
-    {
-        return _dso_data->snapshot();
+        view::LogicSignal *s1;
+        view::AnalogSignal *s2;
+        view::DsoSignal *s3;
+
+        for (auto sig : _signals){
+            int type = sig->signal_type();
+            switch(type){
+                case LOGIC_SIGNAL:
+                    s1 = (view::LogicSignal*)sig;
+                    s1->set_data(data->get_logic());
+                    break;
+                case ANALOG_SIGNAL:
+                    s2 = (view::AnalogSignal*)sig;
+                    s2->set_data(data->get_analog());
+                    break;
+                case DSO_SIGNAL:
+                    s3 = (view::DsoSignal*)sig;
+                    s3->set_data(data->get_dso());
+                    break;
+            }
+        }
     }
 
 } // namespace pv

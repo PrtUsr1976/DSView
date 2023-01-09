@@ -28,7 +28,6 @@
 #include "logicsignal.h"
 #include "analogsignal.h"
 #include "spectrumtrace.h"
-#include "../data/logic.h"
 #include "../data/logicsnapshot.h"
 #include "../sigsession.h"
 #include "../dialogs/dsomeasure.h"
@@ -141,10 +140,10 @@ void Viewport::paintEvent(QPaintEvent *event)
 {
     (void)event; 
 
-    doPaint(true);
+    doPaint();
 }
 
-void Viewport::doPaint(bool bForce)
+void Viewport::doPaint()
 {     
     using pv::view::Signal;
    
@@ -176,13 +175,13 @@ void Viewport::doPaint(bool bForce)
             paintSignals(p, fore, back);
         }
         else if (_view.session().is_realtime_mode())
-        {   
-            if (_view.session().have_new_realtime_refresh(false) || bForce)
-                paintSignals(p, fore, back);
+        {  
+            _view.session().have_new_realtime_refresh(false); // Try to reset refresh timer.
+            paintSignals(p, fore, back);
         }
         else if (_view.session().is_running_status()){
-            if (_view.session().is_repeat_mode() && !_transfer_started) {
-                _view.set_capture_status();
+            if (_view.session().is_repeat_mode())// && !_transfer_started) 
+            {
                 paintSignals(p, fore, back);
             }
             else if (_type == TIME_VIEW) {
@@ -211,10 +210,9 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
     std::vector<Trace*> traces;
     _view.get_traces(_type, traces);
 
-    if (_view.session().get_device()->get_work_mode() == LOGIC) {
-
-        for(auto t : traces)
-        {
+    if (_view.session().get_device()->get_work_mode() == LOGIC) 
+    {
+        for(auto t : traces){
             if (t->enabled())
                 t->paint_mid(p, 0, t->get_view_rect().right(), fore, back);
         }
@@ -359,6 +357,11 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
 void Viewport::paintProgress(QPainter &p, QColor fore, QColor back)
 {
     (void)back;
+
+    if (_view.session().get_device()->get_work_mode() == LOGIC
+        && _view.session().is_repeat_mode()){
+        return;
+    }
 
     using pv::view::Signal;
 
@@ -1199,10 +1202,23 @@ void Viewport::set_receive_len(quint64 length)
             _sample_received = _view.session().cur_samplelimits();
         else
             _sample_received += length;
-    }
+    } 
 
-    if (_view.session().is_realtime_mode() && _view.session().have_new_realtime_refresh(true) == false){
-        return;
+    if (_view.session().get_device()->get_work_mode() == LOGIC)
+    {  
+        if (_view.session().is_realtime_mode() && _view.session().have_new_realtime_refresh(true) == false){
+            return;
+        }
+
+        if (_view.session().is_repeat_mode())
+        {
+            _view.update_capture_status();
+
+            //  On repeate mode, Not to refresh view when capturring.
+            if (_view.session().is_single_buffer() == false){
+                return;
+            } 
+        }               
     }
 
     // Received new data, and refresh the view.

@@ -239,8 +239,8 @@ namespace pv
         connect(&_event, SIGNAL(session_error()), this, SLOT(on_session_error()));
         connect(&_event, SIGNAL(signals_changed()), this, SLOT(on_signals_changed()));
         connect(&_event, SIGNAL(receive_trigger(quint64)), this, SLOT(on_receive_trigger(quint64)));
-        connect(&_event, SIGNAL(frame_ended()), this, SLOT(on_frame_ended()));
-        connect(&_event, SIGNAL(frame_began()), this, SLOT(on_frame_began()));
+        connect(&_event, SIGNAL(frame_ended()), this, SLOT(on_frame_ended()), Qt::DirectConnection);
+        connect(&_event, SIGNAL(frame_began()), this, SLOT(on_frame_began()), Qt::DirectConnection);
         connect(&_event, SIGNAL(decode_done()), this, SLOT(on_decode_done()));
         connect(&_event, SIGNAL(data_updated()), this, SLOT(on_data_updated()));
         connect(&_event, SIGNAL(cur_snap_samplerate_changed()), this, SLOT(on_cur_snap_samplerate_changed()));
@@ -361,27 +361,6 @@ namespace pv
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_MALLOC_ERROR), "Malloc Error");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_MALLOC_ERROR_DET), 
                       "Memory is not enough for this sample!\nPlease reduce the sample depth!");
-            break;
-        case SigSession::Test_data_err:
-            _session->stop_capture();
-            update_toolbar_view_status();
-
-            title = L_S(STR_PAGE_MSG, S_ID(IDS_DATA_ERROR), "Data Error");
-            error_pattern = _session->get_error_pattern();
-
-            for (int i = 0; i < 16; i++)
-            {
-                if (error_pattern & 0x01)
-                    ch_status += "X ";
-                else
-                    ch_status += "  ";
-                ch_status += (i > 9 ? " " : "");
-                error_pattern >>= 1;
-            }
-
-            details = QString(L_S(STR_PAGE_MSG, S_ID(IDS_DATA_ERROR_DET1),"the received data are not consist with pre-defined test data!")) + "\n" +
-                      QString("0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15") + "\n" +
-                      ch_status;
             break;
         case SigSession::Pkt_data_err:
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_PACKET_ERROR), "Packet Error");
@@ -914,7 +893,6 @@ namespace pv
             }
         }
 
-        //_session->init_signals();
         _session->reload();
 
         // load signal setting
@@ -1652,18 +1630,15 @@ namespace pv
             {
                 check_session_file_version();
 
-                if (_device_agent->get_work_mode() == LOGIC){
-                    bool bDoneDecoder = false;
-                    // load session
-                    load_session_json(get_session_json_from_file(_device_agent->path()), bDoneDecoder);
+                bool bDoneDecoder = false;
+                load_session_json(get_session_json_from_file(_device_agent->path()), bDoneDecoder);
 
-                    if (!bDoneDecoder)
-                    {
-                        StoreSession ss(_session);
-                        QJsonArray deArray = get_decoder_json_from_file(_device_agent->path());
-                        ss.load_decoders(_protocol_widget, deArray);
-                    }
+                if (!bDoneDecoder && _device_agent->get_work_mode() == LOGIC){
+                    StoreSession ss(_session);
+                    QJsonArray deArray = get_decoder_json_from_file(_device_agent->path());
+                    ss.load_decoders(_protocol_widget, deArray);
                 }
+                
                 _session->start_capture(true);
             }
         }
@@ -1689,16 +1664,27 @@ namespace pv
             break;
 
         case DSV_MSG_NEW_USB_DEVICE:
-            if (confirm_to_store_data())
             {
-                _is_auto_switch_device = true;
-                on_save();
-            }
-            else
-            {
-                _session->set_default_device();
-                check_usb_device_speed();
-            }
+                if (_session->get_device()->is_demo() == false)
+                {
+                    QString msgText = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_TO_SWITCH_DEVICE), "To switch the new device?");
+                    if (MsgBox::Confirm(msgText) == false){
+                        _sampling_bar->update_device_list(); // Update the list only.
+                        return;
+                    }
+                }
+
+                if (confirm_to_store_data())
+                {
+                    _is_auto_switch_device = true;
+                    on_save();
+                }
+                else
+                {
+                    _session->set_default_device();
+                    check_usb_device_speed();
+                }
+            }           
             break;
 
         case DSV_MSG_CURRENT_DEVICE_DETACHED:

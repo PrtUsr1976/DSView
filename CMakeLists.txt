@@ -33,7 +33,7 @@ set(DS_DESCRIPTION "A GUI for instruments of DreamSourceLab")
 set(DS_VERSION_MAJOR 1)
 set(DS_VERSION_MINOR 3)
 set(DS_VERSION_MICRO 0)
-set(DS_VERSION_STRING  ${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO}-dev2 )
+set(DS_VERSION_STRING  ${DS_VERSION_MAJOR}.${DS_VERSION_MINOR}.${DS_VERSION_MICRO}-dev3 )
 
 configure_file (
 	${PROJECT_SOURCE_DIR}/DSView/config.h.in
@@ -241,9 +241,7 @@ set(DSView_SOURCES
     DSView/pv/data/snapshot.cpp
     DSView/pv/data/signaldata.cpp
     DSView/pv/data/logicsnapshot.cpp
-    DSView/pv/data/logic.cpp
     DSView/pv/data/analogsnapshot.cpp
-    DSView/pv/data/analog.cpp
     DSView/pv/dialogs/deviceoptions.cpp
     DSView/pv/prop/property.cpp
     DSView/pv/prop/int.cpp
@@ -273,7 +271,6 @@ set(DSView_SOURCES
     DSView/pv/dialogs/about.cpp
     DSView/pv/dialogs/search.cpp
     DSView/pv/data/dsosnapshot.cpp
-    DSView/pv/data/dso.cpp
     DSView/pv/view/dsosignal.cpp
     DSView/pv/view/dsldial.cpp
     DSView/pv/dock/dsotriggerdock.cpp
