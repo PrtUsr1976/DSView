@@ -120,6 +120,7 @@ namespace pv
         setContextMenuPolicy(Qt::NoContextMenu);
 
         _key_vaild = false;
+        _last_key_press_time = high_resolution_clock::now();
     }
 
     void MainWindow::setup_ui()
@@ -876,8 +877,13 @@ namespace pv
                         (probe->type == obj["type"].toDouble()))
                     {
                         isEnabled = true;
+                        QString chan_name = obj["name"].toString().trimmed();
+                        if (chan_name == ""){
+                            chan_name = QString::number(probe->index);
+                        }
+                        
                         probe->enabled = obj["enabled"].toBool();
-                        probe->name = g_strdup(obj["name"].toString().toStdString().c_str());
+                        probe->name = g_strdup(chan_name.toStdString().c_str());
                         probe->vdiv = obj["vdiv"].toDouble();
                         probe->coupling = obj["coupling"].toDouble();
                         probe->vfactor = obj["vfactor"].toDouble();
@@ -932,8 +938,13 @@ namespace pv
                     if ((s->get_index() == obj["index"].toDouble()) &&
                         (s->get_type() == obj["type"].toDouble()))
                     {
+                        QString chan_name = obj["name"].toString().trimmed();
+                        if (chan_name == ""){
+                            chan_name = QString::number(s->get_index());
+                        }
+
                         s->set_colour(QColor(obj["colour"].toString()));
-                        s->set_name(g_strdup(obj["name"].toString().toUtf8().data()));
+                        s->set_name(g_strdup(chan_name.toUtf8().data()));
 
                         view::LogicSignal *logicSig = NULL;
                         if ((logicSig = dynamic_cast<view::LogicSignal *>(s)))
@@ -1072,7 +1083,6 @@ namespace pv
         }
         if (_device_agent->get_work_mode() != LOGIC)
         {
-
             on_protocol(false);
         }
         _trig_bar->update_protocol_btn(_protocol_dock->isVisible());
@@ -1096,37 +1106,41 @@ namespace pv
             {
                 return true;
             }
+
+            high_resolution_clock::time_point key_press_time = high_resolution_clock::now();
+            milliseconds timeInterval = std::chrono::duration_cast<milliseconds>(key_press_time - _last_key_press_time);
+            int64_t time_keep =  timeInterval.count();
+            if (time_keep < 200){
+                return true;
+            }
+            _last_key_press_time = key_press_time;           
             
             switch (ke->key())
             {
             case Qt::Key_S:
-                if (_session->is_working())
-                    _session->stop_capture();
-                else
-                    _session->start_capture(false);
+                _sampling_bar->run_or_stop();
                 break;
             case Qt::Key_I:
-                if (_session->is_working())
-                    _session->stop_capture();
-                else
-                    _session->start_capture(true);
+                _sampling_bar->run_or_stop_instant();
                 break;
             case Qt::Key_T:
                 if (_device_agent->get_work_mode() == DSO)
                     on_trigger(!_dso_trigger_dock->isVisible());
-                else
+                else if (_device_agent->get_work_mode() == LOGIC)
                     on_trigger(!_trigger_dock->isVisible());
                 break;
 
             case Qt::Key_D:
-                on_protocol(!_protocol_dock->isVisible());
+                if (_device_agent->get_work_mode() == LOGIC)
+                    on_protocol(!_protocol_dock->isVisible());
                 break;
 
             case Qt::Key_M:
                 on_measure(!_measure_dock->isVisible());
                 break;
             case Qt::Key_R:
-                on_search(!_search_dock->isVisible());
+                if (_device_agent->get_work_mode() == LOGIC)
+                    on_search(!_search_dock->isVisible());
                 break;
             case Qt::Key_O:
                 _sampling_bar->config_device();
@@ -1661,6 +1675,9 @@ namespace pv
             reset_all_view();
             load_device_config();
             update_toolbar_view_status();
+
+            if (_device_agent->get_work_mode() != LOGIC)
+                _protocol_dock->setVisible(false);
             break;
 
         case DSV_MSG_NEW_USB_DEVICE:
@@ -1720,6 +1737,10 @@ namespace pv
                     _session->set_device(devh);
                 }
             }
+            break;
+
+        case DSV_MSG_CLEAR_DECODE_DATA:
+            _protocol_widget->ResetView();
             break;
         }
     }

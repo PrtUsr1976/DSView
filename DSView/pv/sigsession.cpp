@@ -455,11 +455,15 @@ namespace pv
         int run_dex = 0;
         clear_all_decode_task(run_dex);
         
-        // If switch the data buffer
+        _view_data->clear();
+
+        // If switch the data buffer    
         if (_view_data != _capture_data){
             _capture_data->clear();
             _capture_data = _view_data;
         }
+
+        init_signals();
 
         // update setting
         if (_device_agent.is_file())
@@ -524,12 +528,14 @@ namespace pv
 
         if (mode == LOGIC)
         {   
+            bool bClearDecodeData = false;
             // On repeate mode, the last data can use to decode, so can't remove the current decode task.
             // And on this mode, the decode task will be created when capture end.
             if (is_repeat_mode() == false){
                 int run_dex = 0;
                 clear_all_decode_task(run_dex);
                 clear_decode_result();
+                bClearDecodeData = true;
             }
 
             for (auto de : _decode_traces)
@@ -543,6 +549,9 @@ namespace pv
                     add_decode_task(de);
                 }                
             }
+
+            if (bClearDecodeData)
+                _callback->trigger_message(DSV_MSG_CLEAR_DECODE_DATA);
         }
 
         return true;
@@ -1429,6 +1438,9 @@ namespace pv
     {
         ds_lock_guard lock(_data_mutex);
 
+        assert(dsoSig1);
+        assert(dsoSig2);
+
         auto math_stack = new data::MathStack(this, dsoSig1, dsoSig2, type);
         DESTROY_OBJECT(_math_trace);
         _math_trace = new view::MathTrace(enable, math_stack, dsoSig1, dsoSig2);
@@ -2013,6 +2025,14 @@ namespace pv
                     s3->set_data(data->get_dso());
                     break;
             }
+        }
+    }
+
+    void SigSession::set_decoder_row_label(int index, QString label)
+    {
+        auto trace = get_decoder_trace(index);
+        if (trace != NULL){
+            trace->set_name(label);
         }
     }
 

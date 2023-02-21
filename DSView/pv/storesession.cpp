@@ -61,6 +61,8 @@
 #include "log.h" 
 
 #include "ui/langresource.h"
+
+#define DEOCDER_CONFIG_VERSION  2
  
 namespace pv { 
 
@@ -1029,9 +1031,10 @@ bool StoreSession::json_decoders(QJsonArray &array)
         QJsonArray stack_array;
         QJsonObject show_obj;
         const auto &stack = s->decoder();
-        const auto &decoder = stack->stack();
+        const auto &decoderList = stack->stack();
 
-        for(auto dec : decoder) {
+        for(auto dec : decoderList) 
+        {
             QJsonArray ch_array;
             const srd_decoder *const d = dec->decoder();;
             const bool have_probes = (d->channels || d->opt_channels) != 0;
@@ -1087,13 +1090,14 @@ bool StoreSession::json_decoders(QJsonArray &array)
             }
             show_obj[d->id] = QJsonValue::fromVariant(dec->shown());
         }
+        dec_obj["version"] = DEOCDER_CONFIG_VERSION;
+        dec_obj["label"] = QString(s->get_name().toUtf8().data());
         dec_obj["stacked decoders"] = stack_array;
-
 
         auto rows = stack->get_rows_gshow();
         for (auto i = rows.begin(); i != rows.end(); i++) {
             pv::data::decode::Row _row = (*i).first;
-            QString kn = _row.title();
+            QString kn = _row.title_id();
             show_obj[kn] = QJsonValue::fromVariant((*i).second);
         }
         dec_obj["show"] = show_obj;
@@ -1116,6 +1120,8 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
         dsv_info("%s", "StoreSession::load_decoders(), json object array is empty.");
         return false;
     }
+
+    int dec_index = -1;
     
     for (const QJsonValue &dec_value : dec_array)
     {
@@ -1152,7 +1158,15 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
             sub_decoders.clear();
 
             continue; //protocol is not exists;
-        }        
+        }
+
+        dec_index++;
+
+        if (dec_obj.contains("label")){
+            _session->set_decoder_row_label(dec_index, dec_obj["label"].toString());    
+        }
+
+        std::list<int> bind_indexs;
 
         std::vector<view::DecodeTrace*> &aft_dsigs = _session->get_decode_signals();
 
@@ -1164,7 +1178,8 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
  
             auto &decoder_list = stack->stack();
 
-            for(auto dec : decoder_list) {
+            for(auto dec : decoder_list) 
+            {
                 const srd_decoder *const d = dec->decoder();
                 QJsonObject options_obj;
 
@@ -1177,7 +1192,12 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
                         for (const QJsonValue &value : dec_obj["channel"].toArray()) {
                             QJsonObject ch_obj = value.toObject();
                             if (ch_obj.contains(pdch->id)) {
-                                probe_map[pdch] = ch_obj[pdch->id].toInt();
+                                int bind_chan = ch_obj[pdch->id].toInt();
+                                probe_map[pdch] = bind_chan;
+
+                                auto fd_it = find(bind_indexs.begin(), bind_indexs.end(), bind_chan);
+                                if (fd_it == bind_indexs.end())
+                                    bind_indexs.push_back(bind_chan);
                                 break;
                             }
                         }
@@ -1190,7 +1210,12 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
                         for (const QJsonValue &value : dec_obj["channel"].toArray()) {
                             QJsonObject ch_obj = value.toObject();
                             if (ch_obj.contains(pdch->id)) {
-                                probe_map[pdch] = ch_obj[pdch->id].toInt();
+                                int bind_chan = ch_obj[pdch->id].toInt();
+                                probe_map[pdch] = bind_chan;
+
+                                auto fd_it = find(bind_indexs.begin(), bind_indexs.end(), bind_chan);
+                                if (fd_it == bind_indexs.end())
+                                    bind_indexs.push_back(bind_chan);
                                 break;
                             }
                         }
@@ -1282,12 +1307,30 @@ bool StoreSession::load_decoders(dock::ProtocolDock *widget, QJsonArray &dec_arr
                 }
             }
 
+            // Restore the binded channel index
+            if (bind_indexs.size() > 0){
+                auto dec_trace = _session->get_decoder_trace(dec_index);
+                if (dec_trace != NULL)
+                    dec_trace->set_index_list(bind_indexs);
+            }
+
+            int decoder_cfg_version = -1;
+
+            if (dec_obj.contains("version")){
+                decoder_cfg_version = dec_obj["version"].toInt();
+            }
+
             if (dec_obj.contains("show")) {
                 QJsonObject show_obj = dec_obj["show"].toObject();
                 std::map<const pv::data::decode::Row, bool> rows = stack->get_rows_gshow();
 
                 for (auto i = rows.begin();i != rows.end(); i++) {
-                    QString key = (*i).first.title();
+                    QString key;
+
+                    if (decoder_cfg_version == -1)
+                        key = (*i).first.title();
+                    else
+                        key = (*i).first.title_id();
 
                     if (show_obj.contains(key)) {
                         bool bShow = show_obj[key].toBool();
