@@ -1138,14 +1138,10 @@ void View::repeat_show()
     _viewbottom->update();
 }
 
-void View::update_capture_status()
+void View::show_captured_progress(bool triggered, int progress)
 {
-    bool triggered;
-    int progress;
-    if (_session->get_capture_status(triggered, progress)) {
-        _viewbottom->set_capture_status(triggered, progress);
-        _viewbottom->update();
-    }
+    _viewbottom->set_capture_status(triggered, progress);
+    _viewbottom->update();
 }
 
 bool View::get_dso_trig_moved()
@@ -1245,6 +1241,20 @@ void View::auto_set_max_scale()
 {
     _maxscale = _session->cur_sampletime() / (get_view_width() * MaxViewRate);
     set_scale(_maxscale);
+}
+
+int  View::get_body_width()
+{
+    if (_time_viewport != NULL)
+        return _time_viewport->width();
+    return 0;
+}
+
+int  View::get_body_height()
+{
+     if (_time_viewport != NULL)
+        return _time_viewport->height();
+    return 0;
 }
 
 } // namespace view

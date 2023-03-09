@@ -81,8 +81,8 @@ enum DEVICE_STATUS_TYPE{
 };
 enum COLLECT_OPT_MODE{
     OPT_SINGLE = 0,
-    OPT_REPEAT = 1,
-    OPT_REALTIME = 2,
+    OPT_REPEAT = 1, 
+    OPT_LOOP = 2,
 }; 
 
 class SessionData
@@ -165,7 +165,7 @@ public:
     bool set_file(QString name);
     void close_file(ds_device_handle dev_handle);
     bool start_capture(bool instant);
-    void stop_capture();
+    bool stop_capture();
     bool switch_work_mode(int mode);
 
     uint64_t cur_samplerate();
@@ -174,6 +174,12 @@ public:
     double cur_sampletime();
     double cur_snap_sampletime();
     double cur_view_time();
+
+    inline bool re_start(){
+        if (_is_working)
+            stop_capture();
+        start_capture(_is_instant);
+    } 
 
     inline void set_session_time(QDateTime time){
          _session_time = time;
@@ -323,7 +329,7 @@ public:
         return _device_status == ST_STOPPED;
     }
 
-    void set_operation_mode(COLLECT_OPT_MODE repeat);
+    void set_operation_mode(COLLECT_OPT_MODE m);
 
     inline bool is_repeat_mode(){
         return _opt_mode == OPT_REPEAT;
@@ -333,9 +339,11 @@ public:
         return _opt_mode == OPT_SINGLE;
     }
 
-    inline bool is_realtime_mode(){
-        return _opt_mode == OPT_REALTIME;
+    inline bool is_loop_mode(){
+        return _opt_mode == OPT_LOOP;
     }
+
+    bool is_realtime_refresh();
 
     inline bool is_repeating(){
         return _opt_mode == OPT_REPEAT && !_is_instant;
@@ -381,6 +389,10 @@ public:
         return _view_data == _capture_data;
     }
 
+    inline void update_view(){
+        _callback->data_updated();
+    }
+
     void auto_end();
     bool have_hardware_data();
     struct ds_device_base_info* get_device_list(int &out_count, int &actived_index);
@@ -391,6 +403,13 @@ public:
     void set_decoder_row_label(int index, QString label);
 
     view::DecodeTrace* get_decoder_trace(int index);
+    view::Signal* get_signal_by_index(int index);
+
+    inline bool have_view_data(){
+        return get_signal_snapshot()->have_data();
+    }
+
+    void on_load_config_end();
 
 private:
     void set_cur_samplelimits(uint64_t samplelimits);
@@ -415,6 +434,11 @@ private:
     void add_decode_task(view::DecodeTrace *trace);
     void remove_decode_task(view::DecodeTrace *trace);
     void clear_all_decode_task(int &runningDex);
+
+    inline void clear_all_decode_task2(){
+        int run_dex = 0;
+        clear_all_decode_task(run_dex);
+    }
    
     void decode_task_proc();
     view::DecodeTrace* get_top_decode_task();    
@@ -463,6 +487,8 @@ private:
     void repeat_capture_wait_timeout();
     void repeat_wait_prog_timeout();
     void realtime_refresh_timeout();
+
+    void clear_signals();
  
 private:
     mutable std::mutex      _sampling_mutex;
@@ -510,11 +536,14 @@ private:
     bool        _is_saving;
     bool        _is_instant;
     int         _device_status;
-    int         _capture_time_id;
+    int         _work_time_id;
+    int         _capture_times;
+    int         _lst_capture_times;
     int         _confirm_store_time_id;
     uint64_t    _rt_refresh_time_id;
     uint64_t    _rt_ck_refresh_time_id;
     COLLECT_OPT_MODE    _opt_mode;
+    bool        _is_stream_mode;
  
 
     ISessionCallback *_callback;

@@ -306,6 +306,20 @@ enum {
 	SR_MQFLAG_SPL_PCT_OVER_ALARM = 0x10000,
 };
 
+enum DSLOGIC_OPERATION_MODE
+{
+    /** Buffer mode */
+    LO_OP_BUFFER = 0,
+    /** Stream mode */
+    LO_OP_STREAM = 1,
+    /** Internal pattern test mode */
+    LO_OP_INTEST = 2,
+    /** External pattern test mode */
+    LO_OP_EXTEST = 3,
+    /** SDRAM loopback test mode */
+    LO_OP_LPTEST = 4,
+};
+
 enum DSO_MEASURE_TYPE {
     DSO_MS_BEGIN = 0,
     DSO_MS_FREQ,
@@ -970,9 +984,6 @@ enum sr_config_option_id
     /** Probe options */
     SR_CONF_PROBE_CONFIGS = 30078,
 
-    /** Probe options */
-    SR_CONF_PROBE_SESSIONS = 30079,
-
     /** Enable */
     SR_CONF_PROBE_EN = 30080,
 
@@ -1067,6 +1078,8 @@ enum sr_config_option_id
 	/** The device has internal storage, into which data is logged. This
 	 * starts or stops the internal logging. */
 	SR_CONF_DATALOG = 50007,
+
+	SR_CONF_LOOP_MODE = 60001,
 };
 
 /** Device instance status. */
@@ -1131,20 +1144,20 @@ struct sr_dev_mode {
  
 enum {
     SIMPLE_TRIGGER = 0,
-    ADV_TRIGGER,
-    SERIAL_TRIGGER,
+    ADV_TRIGGER = 1,
+    SERIAL_TRIGGER = 2,
 };
 
 enum {
     DSO_TRIGGER_AUTO = 0,
-    DSO_TRIGGER_CH0,
-    DSO_TRIGGER_CH1,
-    DSO_TRIGGER_CH0A1,
-    DSO_TRIGGER_CH0O1,
+    DSO_TRIGGER_CH0 = 1,
+    DSO_TRIGGER_CH1 = 2,
+    DSO_TRIGGER_CH0A1 = 3,
+    DSO_TRIGGER_CH0O1 = 4,
 };
 enum {
     DSO_TRIGGER_RISING = 0,
-    DSO_TRIGGER_FALLING,
+    DSO_TRIGGER_FALLING = 1,
 };
 
 struct ds_trigger_pos {
@@ -1285,11 +1298,11 @@ SR_API void ds_log_level(int level);
 
 #define DS_EV_COLLECT_TASK_END_BY_ERROR		106
 
-enum bbbb
+enum DS_DEVICE_EVENT_TYPE
 {
-		DS_EV_NEW_DEVICE_ATTACH = 1,
-		DS_EV_CURRENT_DEVICE_DETACH = 2,
-		DS_EV_INACTIVE_DEVICE_DETACH = 3,
+	DS_EV_NEW_DEVICE_ATTACH = 1,
+	DS_EV_CURRENT_DEVICE_DETACH = 2,
+	DS_EV_INACTIVE_DEVICE_DETACH = 3,
 };
 
 

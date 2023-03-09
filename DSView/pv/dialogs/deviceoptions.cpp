@@ -44,11 +44,13 @@
 using namespace boost;
 using namespace std;
 
+//--------------------------ChannelLabel
+
 ChannelLabel::ChannelLabel(IChannelCheck *check, QWidget *parent, int chanIndex)
 : QWidget(parent)
 {
     _checked = check;
-    _index = chanIndex;  
+    _index = chanIndex;
 
     this->setFixedSize(30, 40);
    
@@ -73,10 +75,10 @@ ChannelLabel::ChannelLabel(IChannelCheck *check, QWidget *parent, int chanIndex)
 void ChannelLabel::on_checked()
 {
     assert(_checked);
-    _checked->ChannelChecked(_index);
+    _checked->ChannelChecked(_index, _box);
 }
 
-//--------------------------
+//--------------------------DeviceOptions
  
 namespace pv {
 namespace dialogs {
@@ -93,6 +95,7 @@ DeviceOptions::DeviceOptions(QWidget *parent) :
     _dynamic_panel = NULL;
     _container_lay = NULL;
     _isBuilding = false;
+    _cur_analog_tag_index = 0;
 
     SigSession *session = AppControl::Instance()->GetSession();
     _device_agent = session->get_device();
@@ -156,8 +159,15 @@ DeviceOptions::DeviceOptions(QWidget *parent) :
     _mode_check_timer.start();  
 }
 
-DeviceOptions::~DeviceOptions(){   
-} 
+DeviceOptions::~DeviceOptions()
+{   
+}
+
+void DeviceOptions::ChannelChecked(int index, QObject *object)
+{
+  QCheckBox* sc = dynamic_cast<QCheckBox*>(object);
+  channel_checkbox_clicked(sc);
+}
 
 void DeviceOptions::accept()
 {
@@ -517,13 +527,15 @@ void DeviceOptions::channel_check()
 void DeviceOptions::analog_channel_check()
 {
     QCheckBox* sc=dynamic_cast<QCheckBox*>(sender());
-    if(sc != NULL) {
+    if(sc != NULL) 
+    {
         for (const GSList *l = _device_agent->get_channels(); l; l = l->next) {
             sr_channel *const probe = (sr_channel*)l->data;
-            assert(probe);
-            if (sc->property("index").toInt() == probe->index)
+            
+            if (sc->property("index").toInt() == probe->index){
                _device_agent->set_config(probe, NULL, SR_CONF_PROBE_MAP_DEFAULT,
                                      g_variant_new_boolean(sc->isChecked()));
+            }
         }
     }
 
@@ -531,10 +543,15 @@ void DeviceOptions::analog_channel_check()
     try_resize_scroll();
 }
 
-void DeviceOptions::channel_enable()
+void DeviceOptions::on_analog_channel_enable()
+{
+    QCheckBox* sc = dynamic_cast<QCheckBox*>(sender());
+    channel_checkbox_clicked(sc);
+}
+
+void DeviceOptions::channel_checkbox_clicked(QCheckBox *sc)
 {
     if (_device_agent->get_work_mode() == LOGIC) {
-        QCheckBox* sc=dynamic_cast<QCheckBox*>(sender());
         if (sc == NULL || !sc->isChecked())
             return;
 
@@ -574,15 +591,51 @@ void DeviceOptions::channel_enable()
         }
     }
     else if (_device_agent->get_work_mode() == ANALOG) {
-        QCheckBox* sc=dynamic_cast<QCheckBox*>(sender());
         if (sc != NULL) {
             QGridLayout *const layout = (QGridLayout *)sc->property("Layout").value<void *>();
             int i = layout->count();
+            bool bMap = false;
+
+            int ck_index = -1;
+            int i_dex = 0;
+            bool map_default = false;
+            
+            for(auto ck : _probes_checkBox_list){
+                if (ck == sc){
+                    ck_index = i_dex;
+                    break;
+                }
+                i_dex++;
+            }
+
+            if (ck_index != -1)
+            {
+                GVariant* gvar = _device_agent->get_config(_dso_channel_list[ck_index], 
+                            NULL, SR_CONF_PROBE_MAP_DEFAULT);
+
+                if (gvar != NULL) {
+                    map_default = g_variant_get_boolean(gvar);
+                    g_variant_unref(gvar);
+                }
+            }
+
             while(i--)
             {
                 QWidget* w = layout->itemAt(i)->widget();
-                if (w->property("Enable").isNull()) {
-                    w->setEnabled(sc->isChecked());
+
+                if (w->objectName() == "map-enable"){
+                    QCheckBox *map_ckbox = dynamic_cast<QCheckBox*>(w);
+                    bMap = map_ckbox->isChecked();
+                }
+
+                if (w->property("Enable").isNull()) {                    
+
+                    if (map_default && w->objectName() == "map-row"){
+                        w->setEnabled(false);
+                    }
+                    else{
+                        w->setEnabled(sc->isChecked());
+                    }
                 }
             }
         }
@@ -595,15 +648,17 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
  
     _probes_checkBox_list.clear();
     _probe_options_binding_list.clear();
+    _dso_channel_list.clear();
 
     QTabWidget *tabWidget = new QTabWidget();
     tabWidget->setTabPosition(QTabWidget::North);
     tabWidget->setUsesScrollButtons(false);
-    //layout.setContentsMargins(0,20, 0, 10);
-
+    
     for (const GSList *l = _device_agent->get_channels(); l; l = l->next) {
         sr_channel *const probe = (sr_channel*)l->data;
         assert(probe);
+
+        _dso_channel_list.push_back(probe);
 
         QWidget *probe_widget = new QWidget(tabWidget);
         QGridLayout *probe_layout = new QGridLayout(probe_widget);
@@ -620,9 +675,8 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
         en_label->setProperty("Enable", true);
         probe_layout->addWidget(en_label, 0, 0, 1, 1);
         probe_layout->addWidget(probe_checkBox, 0, 1, 1, 3);
-
-        pv::prop::binding::ProbeOptions *probe_options_binding =
-                new pv::prop::binding::ProbeOptions(probe);
+        
+        auto *probe_options_binding = new pv::prop::binding::ProbeOptions(probe);
         const auto &properties = probe_options_binding->properties();
         int i = 1;
         
@@ -641,13 +695,17 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
             else {
                 if (probe_checkBox->isChecked() && p->name().contains("Map")) {
                     bool map_default = true;
+
                     GVariant* gvar = _device_agent->get_config(probe, NULL, SR_CONF_PROBE_MAP_DEFAULT);
                     if (gvar != NULL) {
-                        map_default =g_variant_get_boolean(gvar);
+                        map_default = g_variant_get_boolean(gvar);
                         g_variant_unref(gvar);
                     }
+
                     if (map_default)
                         pow->setEnabled(false);
+
+                    pow->setObjectName("map-row");
                 }
             }
             probe_layout->addWidget(pow, i, 1, 1, 3);
@@ -655,20 +713,26 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
         }
         _probe_options_binding_list.push_back(probe_options_binding);
 
-        connect(probe_checkBox, SIGNAL(released()), this, SLOT(channel_enable()));
+        connect(probe_checkBox, SIGNAL(released()), this, SLOT(on_analog_channel_enable()));
 
-        tabWidget->addTab(probe_widget, QString::fromUtf8(probe->name));
+        QString tabName = QString::fromUtf8(probe->name);
+        tabName += " ";
+
+        tabWidget->addTab(probe_widget, tabName);
     }
 
     layout.addWidget(tabWidget, 0, 0, 1, 1);
 
     _groupHeight2 = tabWidget->sizeHint().height() + 10;
     _dynamic_panel->setFixedHeight(_groupHeight2); 
+
+    connect(tabWidget, SIGNAL(currentChanged(int)), this, SLOT(on_anlog_tab_changed(int)));
+    tabWidget->setCurrentIndex(_cur_analog_tag_index);
 }
 
-void DeviceOptions::ChannelChecked(int index)
+void DeviceOptions::on_anlog_tab_changed(int index)
 {
-   channel_enable();
+    _cur_analog_tag_index = index;
 }
 
 QString DeviceOptions::dynamic_widget(QLayout *lay)

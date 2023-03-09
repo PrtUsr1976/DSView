@@ -68,6 +68,7 @@ DecoderStack::DecoderStack(pv::SigSession *session,
     _is_capture_end = true;
     _snapshot = NULL;
     _progress = 0;
+    _is_decoding = false;
     
     _stack.push_back(new decode::Decoder(dec));
  
@@ -453,7 +454,7 @@ void DecoderStack::do_decode_work()
 	if (_snapshot == NULL)
 		return;
 
-    if (_session->is_realtime_mode() == false && _snapshot->empty())
+    if (_session->is_realtime_refresh() == false && _snapshot->empty())
     { 
         return;
     }
@@ -518,6 +519,7 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
 
     _progress = 0;
     uint64_t sended_len  = 0;
+    _is_decoding = true;
   
     while(i < end_index && !_no_memory && !status->_bStop)
     {
@@ -529,20 +531,22 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
             if (!bCheckEnd){
                 bCheckEnd = true;
 
-                if (end_index >= _snapshot->get_ring_sample_count()){
-                    end_index = _snapshot->get_ring_sample_count() - 1;
+                uint64_t mipmap_sample_count = _snapshot->get_mipmap_sample_count();
+
+                if (end_index >= mipmap_sample_count){
+                    end_index = mipmap_sample_count - 1;
                     dsv_info("Reset the decode end sample, new:%llu, old:%llu", end_index, decode_end);
                 }
             }
         }
-        else if (i >= _snapshot->get_ring_sample_count())
+        else if (i >= _snapshot->get_mipmap_sample_count())
         {   
             // Wait the data is ready.
             std::this_thread::sleep_for(std::chrono::milliseconds(100));
             continue;
         }
 
-        uint64_t chunk_end = end_index;
+        uint64_t chunk_end = end_index; 
 
         for (int j =0 ; j < logic_di->dec_num_channels; j++) {
             int sig_index = logic_di->dec_channelmap[j];
@@ -552,7 +556,8 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
                 chunk_const.push_back(0);
             } else {
                 if (_snapshot->has_data(sig_index)) {
-                    chunk.push_back(_snapshot->get_samples(i, chunk_end, sig_index));
+                    auto data_ptr = _snapshot->get_decode_samples(i, chunk_end, sig_index);
+                    chunk.push_back(data_ptr);
                     chunk_const.push_back(_snapshot->get_sample(i, sig_index));
                 } else {
                     _error_message = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DECODERSTACK_DECODE_DATA_ERROR),
@@ -605,6 +610,8 @@ void DecoderStack::decode_data(const uint64_t decode_start, const uint64_t decod
     }
 
     _progress = 100;
+    _is_decoding = false;
+    
     new_decode_data();
 
     // the task is normal ends,so all samples was processed;
@@ -641,7 +648,7 @@ void DecoderStack::execute_decode_stack()
 	assert(session);
     
     // Get the intial sample count
-    _sample_count = _snapshot->get_ring_sample_count();
+    _sample_count = _snapshot->get_mipmap_sample_count();
  
     // Create the decoders
     for(auto dec : _stack)
@@ -662,7 +669,7 @@ void DecoderStack::execute_decode_stack()
 		prev_di = di;
         decode_start = dec->decode_start();
 
-        if (_session->is_realtime_mode() == false)
+        if (_session->is_realtime_refresh() == false)
             decode_end = min(dec->decode_end(), _sample_count-1);
         else
             decode_end = max(dec->decode_end(), decode_end);

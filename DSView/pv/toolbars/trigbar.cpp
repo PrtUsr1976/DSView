@@ -31,8 +31,8 @@
 #include "../dialogs/mathoptions.h"
 #include "../view/trace.h"
 #include "../dialogs/applicationpardlg.h"
-#include "../config/appconfig.h"
 #include "../ui/langresource.h"
+#include "../config/appconfig.h"
 
 namespace pv {
 namespace toolbars {
@@ -52,13 +52,6 @@ TrigBar::TrigBar(SigSession *session, QWidget *parent) :
 
     setMovable(false);
     setContentsMargins(0,0,0,0);
- 
-    _trig_button.setCheckable(true);
- 
-    _protocol_button.setCheckable(true);
- 
-    _measure_button.setCheckable(true);
-    _search_button.setCheckable(true);
 
     _action_fft = new QAction(this);
     _action_fft->setObjectName(QString::fromUtf8("actionFft"));
@@ -147,18 +140,19 @@ void TrigBar::retranslateUi()
     _measure_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_MEASURE), "Measure"));
     _search_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_SEARCH), "Search"));
     _function_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FUNCTION), "Function"));
-    _setting_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY), "Display"));
- 
-    _action_lissajous->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_LISSAJOUS), "Lissajous"));
 
-    _themes->setTitle(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_THEMES), "Themes"));
-    _dark_style->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DARK), "Dark"));
-    _light_style->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_LIGHT), "Light"));
+    _setting_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY), "Display"));    
+    _themes->setTitle(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY_THEMES), "Themes"));
+    _action_lissajous->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY_LISSAJOUS), "Lissajous"));
 
-    _action_fft->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FFT), "FFT"));
-    _action_math->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_MATH), "Math"));
+   
+    _dark_style->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY_THEMES_DARK), "Dark"));
+    _light_style->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY_THEMES_LIGHT), "Light"));
 
-    _action_dispalyOptions->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_OPTIONS), "Options"));
+    _action_fft->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FUNCTION_FFT), "FFT"));
+    _action_math->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FUNCTION_MATH), "Math"));
+
+    _action_dispalyOptions->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DISPLAY_OPTIONS), "Options"));
 }
 
 void TrigBar::reStyle()
@@ -178,94 +172,59 @@ void TrigBar::reStyle()
     _dark_style->setIcon(QIcon(iconPath+"/dark.svg"));
     _light_style->setIcon(QIcon(iconPath+"/light.svg"));
 
-     _action_dispalyOptions->setIcon(QIcon(iconPath+"/gear.svg"));
+    _action_dispalyOptions->setIcon(QIcon(iconPath+"/gear.svg"));
 
-     AppConfig &app = AppConfig::Instance();    
-
+     AppConfig &app = AppConfig::Instance();
      QString icon_fname = iconPath +"/"+ app._frameOptions.style +".svg";  
     _themes->setIcon(QIcon(icon_fname));
 }
 
 void TrigBar::protocol_clicked()
 {  
-    sig_protocol(_protocol_button.isChecked());
- 
-    DockOptions *opt = getDockOptions();
-    opt->decodeDoc = _protocol_button.isChecked();
-    AppConfig::Instance().SaveFrame();
+    if (_protocol_button.isVisible() && _protocol_button.isEnabled())
+    {
+        DockOptions *opt = getDockOptions();
+        opt->decodeDock = !opt->decodeDock;
+        sig_protocol(opt->decodeDock);
+        AppConfig::Instance().SaveFrame();
+    }
 }
 
 void TrigBar::trigger_clicked()
 {
-    sig_trigger(_trig_button.isChecked());
- 
-    DockOptions *opt = getDockOptions();
-    opt->triggerDoc = _trig_button.isChecked();
-    AppConfig::Instance().SaveFrame();
-}
-
-void TrigBar::update_trig_btn(bool checked)
-{
-    _trig_button.setChecked(checked);
-}
-
-void TrigBar::update_protocol_btn(bool checked)
-{
-    _protocol_button.setChecked(checked);
-}
-
-void TrigBar::update_measure_btn(bool checked)
-{
-    _measure_button.setChecked(checked);
-}
-
-void TrigBar::update_search_btn(bool checked)
-{
-    _search_button.setChecked(checked);
+    if (_trig_button.isVisible() && _trig_button.isEnabled())
+    {
+        DockOptions *opt = getDockOptions();
+        opt->triggerDock = !opt->triggerDock;
+        sig_trigger(opt->triggerDock);
+        AppConfig::Instance().SaveFrame();
+    }
 }
 
 void TrigBar::measure_clicked()
-{
-    sig_measure(_measure_button.isChecked());
-    
-    DockOptions *opt = getDockOptions();
-    opt->measureDoc = _measure_button.isChecked();
-    AppConfig::Instance().SaveFrame();
+{   
+    if (_measure_button.isVisible() && _measure_button.isEnabled())
+    {
+        DockOptions *opt = getDockOptions();
+        opt->measureDock = !opt->measureDock;
+        sig_measure(opt->measureDock);
+        AppConfig::Instance().SaveFrame();
+    }
 }
 
 void TrigBar::search_clicked()
 {
-    sig_search(_search_button.isChecked());
-    
-    DockOptions *opt = getDockOptions();
-    opt->searchDoc = _search_button.isChecked();
-    AppConfig::Instance().SaveFrame();
-}
-
-void TrigBar::close_all()
-{
-    if (_trig_button.isChecked()) {
-        _trig_button.setChecked(false);
-        sig_trigger(false);
-    }
-    if (_protocol_button.isChecked()) {
-        _protocol_button.setChecked(false);
-        sig_protocol(false);
-    }
-    if (_measure_button.isChecked()) {
-        _measure_button.setChecked(false);
-        sig_measure(false);
-    }
-    if(_search_button.isChecked()) {
-        _search_button.setChecked(false);
-        sig_search(false);
-    }
+    if (_search_button.isVisible() && _search_button.isEnabled())
+    {   
+        DockOptions *opt = getDockOptions();
+        opt->searchDock = !opt->searchDock;
+        sig_search(opt->searchDock);
+        AppConfig::Instance().SaveFrame();
+    }  
 }
 
 void TrigBar::reload()
-{
-    close_all();
-
+{ 
     int mode = _session->get_device()->get_work_mode();
 
     if (mode == LOGIC) {
@@ -296,6 +255,18 @@ void TrigBar::reload()
         _action_dispalyOptions->setVisible(false);
     }
 
+    DockOptions *opt = getDockOptions();
+
+    bool bDecoder = _protocol_action->isVisible() && opt->decodeDock;
+    bool bTrigger = _trig_action->isVisible() && opt->triggerDock;
+    bool bMeasure = _measure_action->isVisible() && opt->measureDock;
+    bool bSearch = _search_action->isVisible() && opt->searchDock;
+
+    sig_protocol(bDecoder);
+    sig_trigger(bTrigger);
+    sig_measure(bMeasure);
+    sig_search(bSearch);
+   
     update_view_status(); 
     update();    
 }
@@ -332,43 +303,16 @@ void TrigBar::on_actionLissajous_triggered()
     lissajous_dlg.exec();
 }
 
- void TrigBar::on_application_param(){
-   //  pv::dialogs::MathOptions math_dlg(_session, this);  math_dlg.exec();   return;
-    
-     pv::dialogs::ApplicationParamDlg dlg;
-     dlg.ShowDlg(this);
+ void TrigBar::on_application_param()
+ {    
+    pv::dialogs::ApplicationParamDlg dlg;
+    dlg.ShowDlg(this);
  }
-
- 
-void TrigBar::restore_status()
-{ 
-    DockOptions *opt = getDockOptions();
-
-    if (opt->decodeDoc){
-         _protocol_button.setChecked(true);
-         sig_protocol(true);
-    }
-
-    if (opt->triggerDoc){
-         _trig_button.setChecked(true);
-         sig_trigger(true);
-    }
-
-    if (opt->measureDoc){
-        _measure_button.setChecked(true);
-        sig_measure(true);
-    }
-
-    if (opt->searchDoc){
-        _search_button.setChecked(true);
-        sig_search(true);
-    }
-}
 
  DockOptions* TrigBar::getDockOptions()
  {
-     AppConfig &app = AppConfig::Instance(); 
-     int mode = _session->get_device()->get_work_mode();
+    AppConfig &app = AppConfig::Instance(); 
+    int mode = _session->get_device()->get_work_mode();
 
     if (mode == LOGIC)
         return &app._frameOptions._logicDock;
@@ -388,6 +332,15 @@ void TrigBar::restore_status()
     _search_button.setEnabled(bEnable);
     _function_button.setEnabled(bEnable);
     _setting_button.setEnabled(bEnable);
+
+    if (_session->is_working() && _session->get_device()->get_work_mode() == DSO){
+        if (_session->is_instant() == false){
+            _trig_button.setEnabled(true);
+            _measure_button.setEnabled(true);
+            _function_button.setEnabled(true);
+            _setting_button.setEnabled(true);
+        }
+    }
  }
 
 } // namespace toolbars

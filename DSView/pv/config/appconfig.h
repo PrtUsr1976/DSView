@@ -59,15 +59,18 @@ struct AppOptions
     bool  originalData;
     bool  ableSaveLog;
     int   logLevel;
+    bool  transDecoderDlg;
 
     std::vector<StringPair> m_protocolFormats;
 };
  
- struct DockOptions{
-  bool        decodeDoc;
-  bool        triggerDoc;
-  bool        measureDoc;
-  bool        searchDoc;
+ // The dock pannel open status.
+ struct DockOptions
+ {
+  bool        decodeDock;
+  bool        triggerDock;
+  bool        measureDock;
+  bool        searchDock;
 };
 
 struct FrameOptions

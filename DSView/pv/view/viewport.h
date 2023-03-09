@@ -125,9 +125,12 @@ private:
     void paintSignals(QPainter& p, QColor fore, QColor back);
     void paintProgress(QPainter& p, QColor fore, QColor back);
     void paintMeasure(QPainter &p, QColor fore, QColor back);
+    void paintCursors(QPainter &p);
 
     void measure();
     void start_trigger_timer(int msec);
+
+    void get_captured_progress(double &progress, int &progress100);
 
 private slots:
     void on_trigger_timer();

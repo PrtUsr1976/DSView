@@ -95,6 +95,7 @@ namespace pv
         _rt_ck_refresh_time_id = 0;
         _view_data = NULL;
         _capture_data = NULL;
+        _is_stream_mode = false;
 
         _data_list.push_back(new SessionData());
         _data_list.push_back(new SessionData());
@@ -111,9 +112,11 @@ namespace pv
         _is_decoding = false;
         _bClose = false;
         _callback = NULL;
-        _capture_time_id = 0;
+        _work_time_id = 0;
+        _capture_times = 0;
         _confirm_store_time_id = 0;
         _repeat_wait_prog_step = 10;
+        _lst_capture_times = 0;
 
         _device_agent.set_callback(this);
 
@@ -169,7 +172,12 @@ namespace pv
     bool SigSession::set_default_device()
     {
         assert(!_is_saving);
-        assert(!_is_working);
+        
+        if (_is_working){
+            dsv_info("The current device is working, now to stop it.");
+            dsv_info("SigSession::set_default_device(), stop capture");
+            stop_capture();
+        }
 
         struct ds_device_base_info *array = NULL;
         int count = 0;
@@ -203,12 +211,16 @@ namespace pv
     {
         assert(!_is_saving);
         assert(!_is_working);
-        assert(_callback); 
+        assert(_callback);
+
+        set_operation_mode(OPT_SINGLE);
 
         _callback->trigger_message(DSV_MSG_CURRENT_DEVICE_CHANGE_PREV);
 
         // Release the old device.
         _device_agent.release();
+
+        _device_status = ST_INIT;
 
         if (ds_active_device(dev_handle) != SR_OK)
         {
@@ -223,22 +235,16 @@ namespace pv
         else
             dsv_info("Switch to device \"%s\" done.", _device_agent.name().toUtf8().data());
 
-        _device_status = ST_INIT;
-
         clear_all_decoder();
 
         _view_data->clear();
         _capture_data->clear();
-
+        _capture_data = _view_data;
+ 
         init_signals();
 
-        _capture_data->_cur_snap_samplerate = _device_agent.get_sample_rate();
-        _capture_data->_cur_samplelimits = _device_agent.get_sample_limit();
-
-        if (_device_agent.get_work_mode() == DSO)
-            _opt_mode = OPT_REPEAT;
-        else
-            _opt_mode = OPT_SINGLE;
+        set_cur_snap_samplerate(_device_agent.get_sample_rate());
+        set_cur_samplelimits(_device_agent.get_sample_limit());
 
         // The current device changed.
         _callback->trigger_message(DSV_MSG_CURRENT_DEVICE_CHANGED);
@@ -452,18 +458,45 @@ namespace pv
             return false;
         }
 
-        int run_dex = 0;
-        clear_all_decode_task(run_dex);
+        clear_all_decode_task2();
+        clear_decode_result(); 
         
-        _view_data->clear();
+        _capture_data->clear();
+        _view_data->clear();       
+        _is_stream_mode = false;
+        _capture_times = 0;
 
-        // If switch the data buffer    
-        if (_view_data != _capture_data){
-            _capture_data->clear();
-            _capture_data = _view_data;
+        _capture_data = _view_data;
+        set_cur_snap_samplerate(_device_agent.get_sample_rate());
+        set_cur_samplelimits(_device_agent.get_sample_limit());
+
+        int mode = _device_agent.get_work_mode();
+        if (mode == LOGIC)
+        {
+            if (is_repeat_mode()
+                    && _device_agent.is_hardware() 
+                    && _device_agent.is_stream_mode()){
+                set_repeat_intvl(0.1);
+            }
+
+            if (_device_agent.is_hardware()){
+                _is_stream_mode = _device_agent.is_stream_mode();
+            }
+            else if (_device_agent.is_demo()){
+                _is_stream_mode = true;
+            }
+
+            if (is_loop_mode() && !_is_stream_mode){
+                set_operation_mode(OPT_SINGLE); // Reset the capture mode.
+            }
+
+            if (_device_agent.is_hardware()){
+                GVariant *val = g_variant_new_boolean(is_loop_mode() && _is_stream_mode);
+                _device_agent.set_config(NULL, NULL, SR_CONF_LOOP_MODE, val);
+            }
         }
-
-        init_signals();
+       
+        update_view();
 
         // update setting
         if (_device_agent.is_file())
@@ -471,19 +504,16 @@ namespace pv
         else
             _is_instant = instant;
 
-        set_cur_snap_samplerate(_device_agent.get_sample_rate());
-        set_cur_samplelimits(_device_agent.get_sample_limit());
-
         _callback->trigger_message(DSV_MSG_START_COLLECT_WORK_PREV);
 
         if (exec_capture())
         {   
-            _capture_time_id++;
+            _work_time_id++;
             _is_working = true;
             _callback->trigger_message(DSV_MSG_START_COLLECT_WORK);           
 
-            // Start a timer, for able to refresh the view per (1000 / 30)ms on real-time mode.
-            if (is_realtime_mode()){
+            // Start a timer, for able to refresh the view per (1000 / 30)ms.
+            if (is_realtime_refresh()){
                 _refresh_rt_timer.Start(1000 / 30);
             }
             return true;
@@ -499,70 +529,104 @@ namespace pv
             dsv_err("%s", "Error!Device is running.");
             return false;
         }
-        
-        int mode = _device_agent.get_work_mode();
-        if (mode == DSO || mode == ANALOG)
-        {   
-            // reset measure of dso signal
-            for (auto s : _signals){ 
-                if (s->signal_type() == DSO_SIGNAL){
-                    view::DsoSignal *dsoSig = (view::DsoSignal*)s;
-                    dsoSig->set_mValid(false);
-                }
-            }
-        }     
 
         if (_device_agent.have_enabled_channel() == false)
         {
             _callback->show_error("No probes enabled.");
             return false;
         }
+        
+        _capture_times++;
+
+        int mode = _device_agent.get_work_mode();
+        bool bAddDecoder = false;
+        bool bSwapBuffer = false;
+   
+        if (mode == DSO || mode == ANALOG)
+        {
+            // reset measure of dso signal
+            for (auto s : _signals){ 
+                if (s->signal_type() == DSO_SIGNAL){
+                    view::DsoSignal *dsoSig = (view::DsoSignal*)s;
+                    dsoSig->set_mValid(false);
+                }
+            }   
+        }
+        else
+        {    
+            if (is_single_mode())
+            {
+                if (_is_stream_mode)
+                    bAddDecoder = true;
+            }
+            else if (is_repeat_mode())
+            { 
+                if (_is_stream_mode)
+                {
+                    if (_capture_times == 1)
+                        bAddDecoder = true;
+                    else
+                        bSwapBuffer = true;
+                }
+                else{
+                    bSwapBuffer = true;
+                }             
+            }
+            else if (is_loop_mode())
+            {
+                 
+            }
+        }
+
+        if (bAddDecoder){
+            clear_all_decode_task2();
+            clear_decode_result(); 
+        }
+
+        if (bSwapBuffer){
+            int buf_index = 0;
+            for(int i=0; i<(int)_data_list.size(); i++){
+                if (_data_list[i] == _view_data){
+                    buf_index = i;
+                    break;
+                }
+            }
+
+            buf_index = (buf_index + 1) % 2;
+            _capture_data = _data_list[buf_index];
+            _capture_data->clear();
+
+            set_cur_snap_samplerate(_device_agent.get_sample_rate());
+            set_cur_samplelimits(_device_agent.get_sample_limit());
+        }
 
         capture_init();
 
-        if (_device_agent.start() == false)
-        {
+        if (_device_agent.start() == false){
             dsv_err("%s", "Start collect error!");
             return false;
         }
 
         if (mode == LOGIC)
-        {   
-            bool bClearDecodeData = false;
-            // On repeate mode, the last data can use to decode, so can't remove the current decode task.
-            // And on this mode, the decode task will be created when capture end.
-            if (is_repeat_mode() == false){
-                int run_dex = 0;
-                clear_all_decode_task(run_dex);
-                clear_decode_result();
-                bClearDecodeData = true;
-            }
-
-            for (auto de : _decode_traces)
-            {
-                de->decoder()->set_capture_end_flag(false);
-
-                // On real-time mode, create the decode task when capture started.
-                if (is_realtime_mode())
-                {
+        {
+            for (auto de : _decode_traces){
+                if (bAddDecoder){
+                    de->decoder()->set_capture_end_flag(false);                 
                     de->frame_ended();
                     add_decode_task(de);
-                }                
-            }
-
-            if (bClearDecodeData)
-                _callback->trigger_message(DSV_MSG_CLEAR_DECODE_DATA);
+                }
+            } 
         }
 
         return true;
     }
 
-    void SigSession::stop_capture()
+    bool SigSession::stop_capture()
     { 
         if (!_is_working)
-            return;
+            return false;
 
-        dsv_info("%s", "Stop collect.");
+        dsv_info("Stop collect.");
 
         if (_bClose)
         {
@@ -571,11 +635,11 @@ namespace pv
             _repeat_wait_prog_timer.Stop();
             _refresh_rt_timer.Stop();
             exit_capture();
-            return;
+            return true;
         }
 
         bool wait_upload = false;
-        if (is_single_mode())
+        if (is_single_mode() && _device_agent.get_work_mode() == LOGIC)
         {
             GVariant *gvar = _device_agent.get_config(NULL, NULL, SR_CONF_WAIT_UPLOAD);
             if (gvar != NULL)
@@ -601,15 +665,14 @@ namespace pv
 
             exit_capture();
 
-            if (is_repeat_mode() && _device_agent.is_collecting() == false){
-                // On repeat mode, the working status is changed, to post the event message.
-                _callback->trigger_message(DSV_MSG_END_COLLECT_WORK);
-            }
+            _callback->trigger_message(DSV_MSG_END_COLLECT_WORK);
+            return true;
         }
         else
         {
-            dsv_info("%s", "Device is uploading.");
+            dsv_info("Data is uploading from device data buffer, waiting for stop.");
         }
+        return false;
     }
 
     void SigSession::exit_capture()
@@ -628,22 +691,30 @@ namespace pv
         sr_status status;
 
         if (_device_agent.get_status(status, true))
-        {
+        { 
             triggered = status.trig_hit & 0x01;
             uint64_t captured_cnt = status.trig_hit >> 2;
+
             captured_cnt = ((uint64_t)status.captured_cnt0 +
                             ((uint64_t)status.captured_cnt1 << 8) +
                             ((uint64_t)status.captured_cnt2 << 16) +
                             ((uint64_t)status.captured_cnt3 << 24) +
                             (captured_cnt << 32));
 
-            if (_device_agent.get_work_mode() == DSO)
+            int mode = _device_agent.get_work_mode();
+
+            if (mode == DSO)
                 captured_cnt = captured_cnt * _signals.size() / get_ch_num(SR_CHANNEL_DSO);
                 
             if (triggered)
                 progress = (sample_limits - captured_cnt) * 100.0 / sample_limits;
             else
                 progress = captured_cnt * 100.0 / sample_limits;
+
+            if (progress == 100 && mode == LOGIC && _capture_data->get_logic()->have_data() == false){
+                progress = 0;
+            }
+
             return true;
         }
         return false;
@@ -743,8 +814,9 @@ namespace pv
                 break;
             } 
         }
+ 
+        clear_signals();
 
-        RELEASE_ARRAY(_signals);
         std::vector<view::Signal *>().swap(_signals);
         _signals = sigs;
 
@@ -837,8 +909,9 @@ namespace pv
         }
 
         if (!sigs.empty())
-        {
-            RELEASE_ARRAY(_signals);
+        { 
+            dsv_info("SigSession::reload(), clear signals");
+            clear_signals();
             std::vector<view::Signal *>().swap(_signals);
             _signals = sigs;
         }
@@ -856,6 +929,7 @@ namespace pv
         _data_lock = true;
         _view_data->get_logic()->init();
 
+        clear_all_decode_task2();
         clear_decode_result();
 
         _view_data->get_dso()->init();
@@ -949,7 +1023,17 @@ namespace pv
     }
 
     void SigSession::feed_in_logic(const sr_datafeed_logic &o)
-    {
+    {   
+        //Switch the data buffer.
+        if (o.length > 0 && is_repeat_mode() && _is_stream_mode)
+        {  
+            if (_capture_times != _lst_capture_times && _capture_times > 1)
+            {
+                _lst_capture_times = _capture_times;
+                _callback->trigger_message(DSV_MSG_SWAP_CAPTURE_BUFFER);
+            }
+        }
+
         if (_capture_data->get_logic()->memory_failed())
         {
             dsv_err("%s", "Unexpected logic packet");
@@ -957,7 +1041,8 @@ namespace pv
         }       
 
         if (_capture_data->get_logic()->last_ended())
-        {
+        {   
+            _capture_data->get_logic()->set_loop(is_loop_mode());
             _capture_data->get_logic()->first_payload(o, _device_agent.get_sample_limit(), _device_agent.get_channels());
             // @todo Putting this here means that only listeners querying
             // for logic will be notified. Currently the only user of
@@ -1057,9 +1142,7 @@ namespace pv
         set_receive_data_len(o.num_samples);
 
         if (!_is_instant)
-        {
             _data_lock = true;
-        }
 
         _data_updated = true;
     }
@@ -1107,7 +1190,7 @@ namespace pv
                                   const struct sr_datafeed_packet *packet)
     {
         assert(sdi);
-        assert(packet);
+        assert(packet); 
 
         ds_lock_guard lock(_data_mutex);
 
@@ -1453,8 +1536,9 @@ namespace pv
         assert(dsoSig1);
         assert(dsoSig2);
 
-        auto math_stack = new data::MathStack(this, dsoSig1, dsoSig2, type);
         DESTROY_OBJECT(_math_trace);
+
+        auto math_stack = new data::MathStack(this, dsoSig1, dsoSig2, type);        
         _math_trace = new view::MathTrace(enable, math_stack, dsoSig1, dsoSig2);
 
         if (_math_trace && _math_trace->enabled())
@@ -1517,7 +1601,7 @@ namespace pv
 
     int SigSession::get_repeat_hold()
     {
-        if (!_is_instant && _is_working && is_repeat_mode())
+        if (_is_working && is_repeat_mode())
             return _repeat_hold_prg;
         else
             return 0;
@@ -1549,6 +1633,7 @@ namespace pv
         // Stop decode thread.
         clear_all_decoder(false);
 
+        dsv_info("SigSession::Close(), stop capture");
         stop_capture();
 
         // TODO: This should not be necessary
@@ -1772,8 +1857,8 @@ namespace pv
             if (_capture_data->get_analog()->last_ended() == false)
                 dsv_err("%s", "The collected data is error!");
 
-            // trigger next collect
-            if (!_is_instant && is_repeat_mode() && _is_working && event == DS_EV_COLLECT_TASK_END)
+            // trig next collect
+            if (is_repeat_mode() && _is_working && event == DS_EV_COLLECT_TASK_END)
             {
                 _callback->trigger_message(DSV_MSG_TRIG_NEXT_COLLECT);
             }
@@ -1787,16 +1872,18 @@ namespace pv
         break;
 
         case DS_EV_NEW_DEVICE_ATTACH:
+            _callback->trigger_message(DSV_MSG_NEW_USB_DEVICE);
+        break;
+
         case DS_EV_CURRENT_DEVICE_DETACH:
         {
-            if (_is_working)
+            if (_is_working){
+                dsv_info("SigSession::on_device_lib_event,DS_EV_CURRENT_DEVICE_DETACH, stop capture");
                 stop_capture();
+            }
 
-            if (DS_EV_NEW_DEVICE_ATTACH == event)
-                _callback->trigger_message(DSV_MSG_NEW_USB_DEVICE);
-            else
-                _callback->trigger_message(DSV_MSG_CURRENT_DEVICE_DETACHED);
-        }
+            _callback->trigger_message(DSV_MSG_CURRENT_DEVICE_DETACHED);
+        }            
         break;
 
         case DS_EV_INACTIVE_DEVICE_DETACH:
@@ -1822,13 +1909,13 @@ namespace pv
         }
     }
 
-    void SigSession::set_operation_mode(COLLECT_OPT_MODE repeat)
+    void SigSession::set_operation_mode(COLLECT_OPT_MODE m)
     {
         assert(!_is_working);
 
-        if (_opt_mode != repeat)
+        if (_opt_mode != m)
         {
-            _opt_mode = repeat;
+            _opt_mode = m;
             _repeat_hold_prg = 0;
         }
     }
@@ -1900,52 +1987,77 @@ namespace pv
             break;
 
         case DSV_MSG_REV_END_PACKET:
-        {
-            if (_device_agent.get_work_mode() == LOGIC)
             {
-                // On repeate mode, remove the current decode task when capture ended.
-                if (is_repeat_mode()){
-                    int run_dex = 0;
-                    //Stop all old task.
-                    clear_all_decode_task(run_dex);
-                    clear_decode_result();
+                if (_device_agent.get_work_mode() == LOGIC)
+                {  
+                    bool bAddDecoder = false;
+                    bool bSwapBuffer = false;
 
-                    // Change the captrue data container.
-                    int buf_index = 0;
-                    for(int i=0; i<(int)_data_list.size(); i++){
-                        if (_data_list[i] == _capture_data){
-                            buf_index = i;
-                            break;
+                    if (is_single_mode())
+                    {
+                        if (!_is_stream_mode)
+                            bAddDecoder = true;
+                    }
+                    else if(is_repeat_mode())
+                    {
+                        if (!_is_stream_mode){
+                            bAddDecoder = true;
+                            bSwapBuffer = true;
                         }
                     }
-                    _view_data = _capture_data;
-                    buf_index = (buf_index + 1) % 2;
+                    else if (is_loop_mode())
+                    {
+                        bAddDecoder = true;
+                    }
 
-                    _capture_data = _data_list[buf_index];
-                    _capture_data->clear();
+                    if (bAddDecoder){
+                        clear_all_decode_task2();
+                        clear_decode_result();
+                    }
 
-                    set_cur_snap_samplerate(_device_agent.get_sample_rate());
-                    set_cur_samplelimits(_device_agent.get_sample_limit());
+                    //Swap caputrued data buffer
+                    if (bSwapBuffer)
+                    {
+                        if (_view_data != _capture_data)
+                            _view_data->clear();
+                        
+                        _view_data = _capture_data; 
+                        attach_data_to_signal(_view_data); 
+                    }
 
-                    attach_data_to_signal(_view_data);  
+                    for (auto de : _decode_traces)
+                    {
+                        de->decoder()->set_capture_end_flag(true);
+
+                        if (bAddDecoder){ 
+                            de->frame_ended();
+                            add_decode_task(de);
+                        }
+                    }
+
+                    _callback->frame_ended();
                 }
+            }
+            break;
+        
+        case DSV_MSG_SWAP_CAPTURE_BUFFER:
+            { 
+                clear_all_decode_task2();
+                clear_decode_result();
 
-                for (auto de : _decode_traces)
+                _view_data = _capture_data;
+                attach_data_to_signal(_view_data);
+
+                if (_is_stream_mode && is_repeat_mode())
                 {
-                    de->decoder()->set_capture_end_flag(true);
-
-                    // On real-time mode, the decode task have be created when capture start, 
-                    // so not need to create new decode task here.
-                    if (is_realtime_mode() == false){ 
+                    for (auto de : _decode_traces){
+                        de->decoder()->set_capture_end_flag(false);
                         de->frame_ended();
                         add_decode_task(de);
-                    }
-                }
-
-                _callback->frame_ended();
+                    }                
+                }         
             }
-        }
-        break;
+            break;
 
         case DSV_MSG_COLLECT_END:   
             break;
@@ -1968,12 +2080,30 @@ namespace pv
             _device_agent.set_config(NULL, NULL, SR_CONF_DEVICE_MODE, val);
 
             if (cur_mode == LOGIC){
-                int run_dex = 0;
-                clear_all_decode_task(run_dex);
-            } 
+                clear_all_decode_task2();
+                clear_decode_result();
+            }
 
+            _is_stream_mode = false;
+            if (mode == LOGIC){
+                if (_device_agent.is_hardware()){
+                    _is_stream_mode = _device_agent.is_stream_mode();
+                }
+                else if (_device_agent.is_demo()){
+                    _is_stream_mode = true;
+                }
+            }
+
+            _capture_data->clear();
+            _view_data->clear();
+            _capture_data = _view_data;              
+            
             init_signals();
-            dsv_info("%s", "Work mode is changed.");
+
+            set_cur_snap_samplerate(_device_agent.get_sample_rate());
+            set_cur_samplelimits(_device_agent.get_sample_limit()); 
+
+            dsv_info("Switch work mode to:%d", mode);
             broadcast_msg(DSV_MSG_DEVICE_MODE_CHANGED);
             return true;
         }
@@ -1982,8 +2112,8 @@ namespace pv
 
     bool SigSession::is_first_store_confirm()
     {
-        if (_capture_time_id != _confirm_store_time_id){
-            _confirm_store_time_id = _capture_time_id;
+        if (_work_time_id != _confirm_store_time_id){
+            _confirm_store_time_id = _work_time_id;
             return true;
         }
         return false;
@@ -2007,10 +2137,11 @@ namespace pv
 
     void SigSession::clear_decode_result()
     {
-        for (auto d : _decode_traces)
-        {
-            d->decoder()->init();
+        for (auto de : _decode_traces){
+            de->decoder()->init();
+            de->decoder()->set_capture_end_flag(false);
         }
+        _callback->trigger_message(DSV_MSG_CLEAR_DECODE_DATA);
     }
 
     void SigSession::attach_data_to_signal(SessionData *data)
@@ -2046,6 +2177,48 @@ namespace pv
         if (trace != NULL){
             trace->set_name(label);
         }
+    }
+
+    void SigSession::clear_signals()
+    {   
+        DESTROY_OBJECT(_math_trace);
+        
+        for (int i=0; i< (int)_signals.size(); i++)
+        {
+            auto *p = _signals[i];
+            p->sig_released(p);
+            
+            DESTROY_QT_LATER(p);
+        }
+        _signals.clear();
+    }
+
+    view::Signal* SigSession::get_signal_by_index(int index)
+    {
+        for (int i=0; i< (int)_signals.size(); i++)
+        {
+            auto *p = _signals[i];
+            if (p->get_index() == index)
+                return p;
+        }
+        return NULL;
+    }
+
+    bool SigSession::is_realtime_refresh()
+    {
+        if (is_loop_mode())
+            return true;
+        if (_is_stream_mode && is_single_mode())
+            return true;
+        if (_is_stream_mode && is_repeat_mode() && is_single_buffer())
+            return true;
+        return false;     
+    }
+
+    void SigSession::on_load_config_end()
+    {
+        set_cur_snap_samplerate(_device_agent.get_sample_rate());
+        set_cur_samplelimits(_device_agent.get_sample_limit());
     }
 
 } // namespace pv

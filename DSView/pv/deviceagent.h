@@ -103,6 +103,8 @@ public:
 
     bool set_channel_name(int ch_index, const char *name);
 
+    bool get_config_value_int16(int key, int &value);
+
     /**
 	 * @brief Gets the sample limit from the driver.
 	 *
@@ -174,6 +176,12 @@ public:
     inline bool is_new_device(){
         return _is_new_device;
     }
+
+    bool channel_is_enable(int index);
+
+    int get_operation_mode();
+
+    bool is_stream_mode();
 
 private:
     void config_changed();

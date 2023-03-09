@@ -45,15 +45,6 @@ static const int32_t probeOptions[] = {
     SR_CONF_PROBE_MAP_MAX,
 };
 
-static const int32_t probeSessions[] = {
-    SR_CONF_PROBE_COUPLING,
-    SR_CONF_PROBE_VDIV,
-    SR_CONF_PROBE_MAP_DEFAULT,
-    SR_CONF_PROBE_MAP_UNIT,
-    SR_CONF_PROBE_MAP_MIN,
-    SR_CONF_PROBE_MAP_MAX,
-};
-
 static const uint8_t probeCoupling[] = {
     SR_DC_COUPLING,
     SR_AC_COUPLING,
@@ -1055,7 +1046,7 @@ SR_PRIV int dsl_fpga_arm(const struct sr_dev_inst *sdi)
                    ((sdi->mode == DSO) << DSO_MODE_BIT) +
                    ((devc->cur_samplerate == devc->profile->dev_caps.half_samplerate) << HALF_MODE_BIT) +
                    ((devc->cur_samplerate == devc->profile->dev_caps.quarter_samplerate) << QUAR_MODE_BIT) +
-                   ((sdi->mode == ANALOG) << ANALOG_MODE_BIT) +
+                   (((sdi->mode == ANALOG) || devc->is_loop) << ANALOG_MODE_BIT) +
                    ((devc->filter == SR_FILTER_1T) << FILTER_BIT) +
                    (devc->instant << INSTANT_BIT) +
                    ((trigger->trigger_mode == SERIAL_TRIGGER) << STRIG_MODE_BIT) +
@@ -1775,10 +1766,7 @@ SR_PRIV int dsl_config_list(int key, GVariant **data, const struct sr_dev_inst *
         *data = g_variant_new_from_data(G_VARIANT_TYPE("ai"),
                 probeOptions, ARRAY_SIZE(probeOptions)*sizeof(int32_t), TRUE, NULL, NULL);
         break;
-    case SR_CONF_PROBE_SESSIONS:
-        *data = g_variant_new_from_data(G_VARIANT_TYPE("ai"),
-                probeSessions, ARRAY_SIZE(probeSessions)*sizeof(int32_t), TRUE, NULL, NULL);
-        break;
+ 
     case SR_CONF_PROBE_VDIV:
         g_variant_builder_init(&gvb, G_VARIANT_TYPE("a{sv}"));
         for (i = 0; devc->profile->dev_caps.vdivs[i]; i++);
@@ -1973,6 +1961,7 @@ SR_PRIV int dsl_dev_acquisition_stop(const struct sr_dev_inst *sdi, void *cb_dat
     if (!devc->abort) {
         devc->abort = TRUE;
         dsl_wr_reg(sdi, CTR0_ADDR, bmFORCE_RDY);
+        sr_info("Send command:\"bmFORCE_RDY\"");
     }
     else if (devc->status == DSL_FINISH) {
         /* Stop GPIF acquisition */
@@ -2119,7 +2108,7 @@ static void finish_acquisition(struct DSL_context *devc)
     devc->status = DSL_FINISH;
 }
 
-static void free_transfer(struct libusb_transfer *transfer)
+static void free_transfer(struct libusb_transfer *transfer, int force)
 {
     struct DSL_context *devc;
     unsigned int i;
@@ -2137,9 +2126,13 @@ static void free_transfer(struct libusb_transfer *transfer)
         }
     }
 
-    devc->submitted_transfers--;
-    if (devc->submitted_transfers == 0)
+    if (!devc->is_loop || devc->status != DSL_DATA || force)
+        devc->submitted_transfers--;
+
+    if (devc->submitted_transfers == 0){
+        sr_info("Call finish_acquisition()");
         finish_acquisition(devc);
+    }
 }
 
 static void resubmit_transfer(struct libusb_transfer *transfer)
@@ -2149,7 +2142,7 @@ static void resubmit_transfer(struct libusb_transfer *transfer)
     if ((ret = libusb_submit_transfer(transfer)) == LIBUSB_SUCCESS)
         return;
 
-    free_transfer(transfer);
+    free_transfer(transfer, 0);
     /* TODO: Stop session? */
 
     sr_err("%s: %s", __func__, libusb_error_name(ret));
@@ -2275,6 +2268,7 @@ static void receive_transfer(struct libusb_transfer *transfer)
     }
 
     packet.status = SR_PKT_OK;
+
     if (devc->status == DSL_DATA &&
         transfer->actual_length != 0) {
         /* Send the incoming transfer to the session bus. */
@@ -2287,11 +2281,13 @@ static void receive_transfer(struct libusb_transfer *transfer)
             logic.format = LA_CROSS_DATA;
             logic.data_error = 0;
             logic.data = cur_buf;
-        } else if (sdi->mode == DSO) {
+        }
+        else if (sdi->mode == DSO) {
             if (!devc->instant) {
                 const uint32_t offset = devc->actual_samples / (channel_modes[devc->ch_mode].num/dsl_en_ch_num(sdi));
                 get_measure(sdi, cur_buf, offset);
-            } else {
+            }
+            else {
                 devc->mstatus.vlen = get_buffer_size(sdi) / channel_modes[devc->ch_mode].num;
                 devc->mstatus.trig_offset = 0;
                 devc->mstatus.sample_divider_tog = FALSE;
@@ -2312,11 +2308,13 @@ static void receive_transfer(struct libusb_transfer *transfer)
                 dso.trig_flag = (devc->mstatus.trig_flag != 0);
                 dso.trig_ch = devc->mstatus.trig_ch;
                 dso.data = cur_buf + (devc->zero ? 0 : 2*devc->mstatus.trig_offset);
-            } else {
+            }
+            else {
                 packet.type = SR_DF_DSO;
                 packet.status = SR_PKT_DATA_ERROR;
             }
-        } else if (sdi->mode == ANALOG) {
+        }
+        else if (sdi->mode == ANALOG) {
             packet.type = SR_DF_ANALOG;
             packet.payload = &analog;
             analog.probes = sdi->channels;
@@ -2330,10 +2328,13 @@ static void receive_transfer(struct libusb_transfer *transfer)
             analog.data = cur_buf;
         }
 
-        if ((devc->limit_samples && devc->num_bytes < devc->actual_bytes) ||
-            sdi->mode != LOGIC ) {
-            const uint64_t remain_length= devc->actual_bytes - devc->num_bytes;
-            logic.length = min(logic.length, remain_length);
+        if ((devc->limit_samples && (devc->num_bytes < devc->actual_bytes || devc->is_loop) )
+           || sdi->mode != LOGIC)
+        {
+            if (!devc->is_loop){
+                const uint64_t remain_length= devc->actual_bytes - devc->num_bytes;
+                logic.length = min(logic.length, remain_length);
+            }
 
             /* send data to session bus */
             if (packet.status == SR_PKT_OK)
@@ -2344,6 +2345,7 @@ static void receive_transfer(struct libusb_transfer *transfer)
         devc->num_bytes += logic.length;
         if (sdi->mode == LOGIC &&
             devc->limit_samples &&
+            !devc->is_loop &&
             devc->num_bytes >= devc->actual_bytes) {
             devc->status = DSL_STOP;
         } else if ((sdi->mode == DSO && devc->instant) &&
@@ -2363,7 +2365,7 @@ static void receive_transfer(struct libusb_transfer *transfer)
     if (devc->status == DSL_DATA)
         resubmit_transfer(transfer);
     else
-        free_transfer(transfer);
+        free_transfer(transfer, 0);
 
     devc->trf_completed = 1;
 }
@@ -2414,7 +2416,7 @@ static void receive_header(struct libusb_transfer *transfer)
         ds_data_forward(sdi, &packet);
     }
 
-    free_transfer(transfer);
+    free_transfer(transfer, 1);
 }
 
 SR_PRIV int dsl_start_transfers(const struct sr_dev_inst *sdi)

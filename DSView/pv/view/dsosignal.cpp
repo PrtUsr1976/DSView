@@ -55,21 +55,8 @@ const float DsoSignal::EnvelopeThreshold = 256.0f;
 DsoSignal::DsoSignal(data::DsoSnapshot *data,
                      sr_channel *probe):
     Signal(probe),
-    _data(data),
-    _scale(0),
-    _en_lock(false),
-    _show(true),
-    _vDialActive(false),
-    _mValid(false),
-    _level_valid(false),
-    _autoV(false),
-    _autoH(false),
-    _autoV_over(false),
-    _auto_cnt(0),
-    _hover_en(false),
-    _hover_index(0),
-    _hover_point(QPointF(-1, -1)),
-    _hover_value(0)
+    _data(data), 
+    _hover_point(QPointF(-1, -1))
 {
     QVector<uint64_t> vValue;
     QVector<QString> vUnit;
@@ -79,6 +66,23 @@ DsoSignal::DsoSignal(data::DsoSnapshot *data,
     }
 
     _signal_type = DSO_SIGNAL;
+    
+    _vDial = NULL;
+    _period = 0;
+    _pcount = 0;
+    _scale = 0;
+    _en_lock = false;
+    _show = true;
+    _vDialActive = false;
+    _mValid = false;
+    _level_valid = false;
+    _autoV = false;
+    _autoH = false;
+    _autoV_over = false;
+    _auto_cnt = 0;
+    _hover_en = false;
+    _hover_index = 0;
+    _hover_value = 0;
 
     GVariant *gvar_list, *gvar_list_vdivs;
 
@@ -106,8 +110,19 @@ DsoSignal::DsoSignal(data::DsoSnapshot *data,
     load_settings();
 }
 
+DsoSignal::DsoSignal(const DsoSignal &o)
+:Signal(NULL)
+{    
+}
+
+DsoSignal::DsoSignal(DsoSignal &o)
+:Signal(NULL)
+{
+}
+
 DsoSignal::~DsoSignal()
 {
+    DESTROY_OBJECT(_vDial);  
 }
 
 void DsoSignal::set_scale(int height)
@@ -532,8 +547,10 @@ QString DsoSignal::get_measure(enum DSO_MEASURE_TYPE type)
 {
     const QString mNone = "--";
     QString mString;
+
     if (_mValid) {
         const int hw_offset = get_hw_offset();
+
         switch(type) {
         case DSO_MS_AMPT:
             if (_level_valid)
@@ -565,9 +582,15 @@ QString DsoSignal::get_measure(enum DSO_MEASURE_TYPE type)
         case DSO_MS_PERD:
             mString = get_time(_period);
             break;
-        case DSO_MS_FREQ:
-            mString = (abs(_period) > 1000000 ? QString::number(1000000000/_period, 'f', 2) + "Hz" :
-                       abs(_period) > 1000 ? QString::number(1000000/_period, 'f', 2) + "kHz" : QString::number(1000/_period, 'f', 2) + "MHz");
+        case DSO_MS_FREQ: 
+            if (_period == 0)
+                mString = mNone;
+            else if (abs(_period) > 1000000)
+                mString = QString::number(1000000000/_period, 'f', 2) + "Hz";
+            else if (abs(_period) > 1000)
+                mString = QString::number(1000000/_period, 'f', 2) + "kHz";
+            else
+                mString = QString::number(1000/_period, 'f', 2) + "MHz";
             break;
         case DSO_MS_VRMS:
             mString = get_voltage(_rms, 2);
@@ -576,26 +599,26 @@ QString DsoSignal::get_measure(enum DSO_MEASURE_TYPE type)
             mString = get_voltage(_mean, 2);
             break;
         case DSO_MS_NOVR:
-            if (_level_valid)
+            if (_level_valid && (_high - _low != 0) )
                 mString = QString::number((_max - _high) * 100.0 / (_high - _low), 'f', 2) + "%";
             else
                 mString = mNone;
             break;
         case DSO_MS_POVR:
-            if (_level_valid)
+            if (_level_valid && (_high - _low != 0) )
                 mString = QString::number((_low - _min) * 100.0 / (_high - _low), 'f', 2) + "%";
             else
                 mString = mNone;
             break;
         case DSO_MS_PDUT:
-            if (_level_valid)
-                mString = QString::number(_high_time/_period*100, 'f', 2)+"%";
+            if (_level_valid && _period != 0)
+                mString = QString::number(_high_time / _period * 100, 'f', 2)+"%";
             else
                 mString = mNone;
             break;
         case DSO_MS_NDUT:
-            if (_level_valid)
-                mString = QString::number(100 - _high_time/_period*100, 'f', 2)+"%";
+            if (_level_valid && _period != 0)
+                mString = QString::number(100 - _high_time / _period * 100, 'f', 2)+"%";
             else
                 mString = mNone;
             break;
@@ -797,8 +820,9 @@ void DsoSignal::paint_mid(QPainter &p, int left, int right, QColor fore, QColor 
         const uint16_t enabled_channels = _data->get_channel_num();
         const double pixels_offset = offset;
         const double samplerate = _data->samplerate();
-        //const double samplerate = session->get_device()->get_sample_rate();
-        //const double samplerate = session->cur_snap_samplerate();
+
+        assert(samplerate > 0);
+       
         const int64_t last_sample = max((int64_t)(_data->get_sample_count() - 1), (int64_t)0);
         const double samples_per_pixel = samplerate * scale;
         const double start = offset * samples_per_pixel - _view->trig_hoff();
@@ -839,7 +863,7 @@ void DsoSignal::paint_mid(QPainter &p, int left, int right, QColor fore, QColor 
                 const bool startXORend = (index == 0) ? (status.ch0_cyc_llen == 0) : (status.ch1_cyc_llen == 0);
                 const uint16_t total_channels = g_slist_length(session->get_device()->get_channels());
                 const double tfactor = (total_channels / enabled_channels) * SR_GHZ(1) * 1.0 / samplerate;
-
+  
                 double samples = (index == 0) ? status.ch0_cyc_tlen : status.ch1_cyc_tlen;
                 _period = ((count == 0) ? 0 : samples / count) * tfactor;
 
@@ -1144,7 +1168,7 @@ void DsoSignal::paint_type_options(QPainter &p, int right, const QPoint pt, QCol
 }
 
 bool DsoSignal::mouse_press(int right, const QPoint pt)
-{ 
+{
     int y = get_y();
     const QRectF vDial_rect = get_rect(DSO_VDIAL, y, right);
     const QRectF chEn_rect = get_rect(DSO_CHEN, y, right);
@@ -1280,14 +1304,24 @@ void DsoSignal::paint_hover_measure(QPainter &p, QColor fore, QColor back)
         p.drawText(hover_rect, Qt::AlignCenter | Qt::AlignTop | Qt::TextDontClip, hover_str);
     }
 
-    auto i = _view->get_cursorList().begin();
-    while (i != _view->get_cursorList().end()) {
+    auto &cursor_list = _view->get_cursorList();
+    auto i = cursor_list.begin();
+
+    while (i != cursor_list.end()) {
         float pt_value;
-        const QPointF pt = get_point((*i)->index(), pt_value);
+
+        int chan_index = (*i)->index();
+        if (_data->has_data(chan_index) == false){
+            i++;
+            continue;
+        }
+
+        const QPointF pt = get_point(chan_index, pt_value);
         if (pt == QPointF(-1, -1)) {
             i++;
             continue;
         }
+        
         QString pt_str = get_voltage(hw_offset - pt_value, 2);
         const int pt_width = p.boundingRect(0, 0, INT_MAX, INT_MAX,
             Qt::AlignLeft | Qt::AlignTop, pt_str).width() + 10;
@@ -1435,6 +1469,12 @@ bool DsoSignal::measure(const QPointF &p)
     if (_hover_index >= _data->get_sample_count())
         return false;
 
+    int chan_index = get_index();
+    if (_data->has_data(chan_index) == false){
+        dsv_err("channel %d have no data.", chan_index);
+        return false;
+    }
+
     _hover_point = get_point(_hover_index, _hover_value);
     _hover_en = true;
     return true;
@@ -1488,6 +1528,7 @@ double DsoSignal::get_voltage(uint64_t index)
 
     const double value = *_data->get_samples(index, index, get_index());
     const int hw_offset = get_hw_offset();
+
     return (hw_offset - value) * _scale *
             _vDial->get_value() * _vDial->get_factor() *
             DS_CONF_DSO_VDIVS / get_view_rect().height();
@@ -1495,10 +1536,19 @@ double DsoSignal::get_voltage(uint64_t index)
 
 QString DsoSignal::get_voltage(double v, int p, bool scaled)
 {
+    if (_vDial == NULL){
+        assert(false);
+    }
+
+    if (get_view_rect().height() == 0){
+        assert(false);
+    }
+
     if (scaled)
         v = v * _vDial->get_value() * _vDial->get_factor() * DS_CONF_DSO_VDIVS / get_view_rect().height();
     else
         v = v * _scale * _vDial->get_value() * _vDial->get_factor() * DS_CONF_DSO_VDIVS / get_view_rect().height();
+    
     return abs(v) >= 1000 ? QString::number(v/1000.0, 'f', p) + "V" : QString::number(v, 'f', p) + "mV";
 }
 

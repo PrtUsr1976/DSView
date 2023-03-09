@@ -291,6 +291,18 @@ void DeviceAgent::config_changed()
         _callback->DeviceConfigChanged();
     }
 }
+
+bool DeviceAgent::channel_is_enable(int index)
+{  
+    for (const GSList *l = get_channels(); l; l = l->next)
+    {
+        const sr_channel *const probe = (const sr_channel *)l->data;
+        if (probe->index == index)
+            return probe->enabled;          
+    }
+
+    return false;
+}
  
 //---------------device config-----------/
 
@@ -343,6 +355,33 @@ GSList *DeviceAgent::get_channels()
     }
     _history_handles.push_back(dev_handle);
     return false;
+ }
+
+ bool DeviceAgent::get_config_value_int16(int key, int &value)
+ {  
+    GVariant* gvar = this->get_config(NULL, NULL, key);
+    
+    if (gvar != NULL) {
+        value = g_variant_get_int16(gvar);
+        g_variant_unref(gvar);
+        return true;
+    }
+
+    return false;
+ }
+
+ int DeviceAgent::get_operation_mode()
+ {
+    int mode_val = 0;
+    if (get_config_value_int16(SR_CONF_OPERATION_MODE, mode_val)){                  
+        return mode_val;
+    }
+    return -1;
+ }
+
+ bool DeviceAgent::is_stream_mode()
+ {
+    return get_operation_mode() == LO_OP_STREAM;
  }
 
 //---------------device config end -----------/

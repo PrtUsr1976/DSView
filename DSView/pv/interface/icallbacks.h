@@ -75,6 +75,7 @@ public:
 #define DSV_MSG_END_COLLECT_WORK_PREV   5005
 #define DSV_MSG_END_COLLECT_WORK        5006
 #define DSV_MSG_REV_END_PACKET          5007
+#define DSV_MSG_SWAP_CAPTURE_BUFFER     5008
 
 #define DSV_MSG_DEVICE_LIST_UPDATED     6000
 #define DSV_MSG_BEGIN_DEVICE_OPTIONS    6001 //Begin show device options dialog.
@@ -90,6 +91,7 @@ public:
 
 #define DSV_MSG_TRIG_NEXT_COLLECT       7001
 #define DSV_MSG_SAVE_COMPLETE           7002
+#define DSV_MSG_STORE_CONF_PREV         7003
 
 #define DSV_MSG_CLEAR_DECODE_DATA       8001
 

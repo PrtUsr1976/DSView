@@ -37,6 +37,8 @@
 #include <QEvent>
 
 #include "../ui/langresource.h"
+#include "../log.h"
+#include "../ui/msgbox.h"
 
 using namespace boost;
 using namespace std;
@@ -64,15 +66,17 @@ DsoTriggerDock::DsoTriggerDock(QWidget *parent, SigSession *session) :
     _holdoff_label = new QLabel(_widget);
     _holdoff_comboBox = new DsComboBox(_widget);
     //tr
-    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_US), "uS"), QVariant::fromValue(1000));
-    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MS), "mS"), QVariant::fromValue(1000000));
     _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_S), "S"), QVariant::fromValue(1000000000));
+    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MS), "mS"), QVariant::fromValue(1000000));
+    _holdoff_comboBox->addItem(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_US), "uS"), QVariant::fromValue(1000));
+   
     _holdoff_comboBox->setCurrentIndex(0);
     _holdoff_spinBox = new QSpinBox(_widget);
     _holdoff_spinBox->setRange(0, 999);
     _holdoff_spinBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
     _holdoff_slider = new QSlider(Qt::Horizontal, _widget);
     _holdoff_slider->setRange(0, 999);
+
     connect(_holdoff_slider, SIGNAL(valueChanged(int)), _holdoff_spinBox, SLOT(setValue(int)));
     connect(_holdoff_spinBox, SIGNAL(valueChanged(int)), _holdoff_slider, SLOT(setValue(int)));
     connect(_holdoff_slider, SIGNAL(valueChanged(int)), this, SLOT(hold_changed(int)));
@@ -83,7 +87,6 @@ DsoTriggerDock::DsoTriggerDock(QWidget *parent, SigSession *session) :
     _margin_slider->setRange(0, 15);
     connect(_margin_slider, SIGNAL(valueChanged(int)), this, SLOT(margin_changed(int)));
 
-
     _tSource_label = new QLabel(_widget);
     _auto_radioButton = new QRadioButton(_widget);
     _auto_radioButton->setChecked(true);
@@ -91,6 +94,7 @@ DsoTriggerDock::DsoTriggerDock(QWidget *parent, SigSession *session) :
     _ch1_radioButton = new QRadioButton(_widget);
     _ch0a1_radioButton = new QRadioButton(_widget);
     _ch0o1_radioButton = new QRadioButton(_widget);
+
     connect(_auto_radioButton, SIGNAL(clicked()), this, SLOT(source_changed()));
     connect(_ch0_radioButton, SIGNAL(clicked()), this, SLOT(source_changed()));
     connect(_ch1_radioButton, SIGNAL(clicked()), this, SLOT(source_changed()));
@@ -101,6 +105,7 @@ DsoTriggerDock::DsoTriggerDock(QWidget *parent, SigSession *session) :
     _rising_radioButton = new QRadioButton(_widget);
     _rising_radioButton->setChecked(true);
     _falling_radioButton = new QRadioButton(_widget);
+
     connect(_rising_radioButton, SIGNAL(clicked()), this, SLOT(type_changed()));
     connect(_falling_radioButton, SIGNAL(clicked()), this, SLOT(type_changed()));
 
@@ -184,7 +189,7 @@ void DsoTriggerDock::changeEvent(QEvent *event)
 }
 
 void DsoTriggerDock::retranslateUi()
-{
+{ 
     _position_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TRIGGER_POSITION), "Trigger Position: "));
     _holdoff_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_HOLD_OFF_TIME), "Hold Off Time: "));
     _margin_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_NOISE_SENSITIVITY), "Noise Sensitivity: "));
@@ -205,8 +210,9 @@ void DsoTriggerDock::reStyle()
      
 }
 
-void DsoTriggerDock::paintEvent(QPaintEvent *)
+void DsoTriggerDock::paintEvent(QPaintEvent *e)
 {
+    (void*)e;
 //    QStyleOption opt;
 //    opt.init(this);
 //    QPainter p(this);
@@ -240,15 +246,16 @@ void DsoTriggerDock::pos_changed(int pos)
 }
 
 void DsoTriggerDock::hold_changed(int hold)
-{
+{ 
     (void)hold;
     int ret;
     uint64_t holdoff;
-    if (_holdoff_comboBox->currentData().toDouble() == 1000000000) {
+
+    if (_holdoff_comboBox->currentData().toDouble() == 1000000000)
         _holdoff_slider->setRange(0, 10);
-    } else {
+    else
         _holdoff_slider->setRange(0, 999);
-    }
+
     holdoff = _holdoff_slider->value() * _holdoff_comboBox->currentData().toDouble() / 10;
     ret = _session->get_device()->set_config(NULL, NULL,
                                             SR_CONF_TRIGGER_HOLDOFF,
@@ -284,8 +291,20 @@ void DsoTriggerDock::margin_changed(int margin)
 
 void DsoTriggerDock::source_changed()
 {
+    if (check_trig_channel() == false){
+        _auto_radioButton->setChecked(true);
+        _ch1_radioButton->setChecked(false);
+        _ch0a1_radioButton->setChecked(false);
+        _ch0o1_radioButton->setChecked(false); 
+
+        QString msg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DISABLED_CHANNEL_TRIG), "Disabled channels cannot be used for triggering!"));
+        MsgBox::Show("", msg);        
+    }
+
     int id = _source_group->checkedId();
     int ret;
+
+    dsv_info("Set DSO trig type:%d", id);
 
     ret = _session->get_device()->set_config(NULL, NULL,
                                             SR_CONF_TRIGGER_SOURCE,
@@ -299,6 +318,42 @@ void DsoTriggerDock::source_changed()
         msg.mBox()->setIcon(QMessageBox::Warning);
         msg.exec();
     }
+}
+
+void DsoTriggerDock::check_setting()
+{
+    if (check_trig_channel() == false){
+        _auto_radioButton->setChecked(true);
+        _ch1_radioButton->setChecked(false);
+        _ch0a1_radioButton->setChecked(false);
+        _ch0o1_radioButton->setChecked(false);
+
+        _session->get_device()->set_config(NULL, NULL,
+                                            SR_CONF_TRIGGER_SOURCE,
+                                            g_variant_new_byte(DSO_TRIGGER_AUTO));
+    }
+}
+
+bool DsoTriggerDock::check_trig_channel()
+{
+    int id = _source_group->checkedId();
+    bool b0 = _session->get_device()->channel_is_enable(0);
+    bool b1 = _session->get_device()->channel_is_enable(1);
+
+    if (DSO_TRIGGER_CH0 == id && !b0){
+        dsv_err("ERROR: The trigger channel is disabled");
+        return false;
+    }
+    else if (DSO_TRIGGER_CH1 == id && !b1){
+        dsv_err("ERROR: The trigger channel is disabled");
+        return false;
+    }
+    else if (DSO_TRIGGER_CH0A1 == id && (!b0 || !b1)){
+        dsv_err("ERROR: The trigger channel is disabled");
+        return false;
+    }
+
+    return true;
 }
 
 void DsoTriggerDock::channel_changed(int ch)
@@ -341,43 +396,34 @@ void DsoTriggerDock::type_changed()
 
 void DsoTriggerDock::device_change()
 {
-    if (_session->get_device()->is_hardware_logic() == false) {
-        _position_spinBox->setDisabled(true);
-        _position_slider->setDisabled(true);
-    }
-    else {
-        _position_spinBox->setDisabled(false);
-        _position_slider->setDisabled(false);
-    }
+    bool bDisable = _session->get_device()->is_file();
+    _position_spinBox->setDisabled(bDisable);
+    _position_slider->setDisabled(bDisable);
 }
 
-void DsoTriggerDock::init()
+void DsoTriggerDock::update_view()
 {
-    if (_session->get_device()->is_virtual()) {
-        for(QAbstractButton * btn :  _source_group->buttons())
-            btn->setDisabled(true);
+    bool bDisable = _session->get_device()->is_file();
 
-        for(QAbstractButton * btn : _type_group->buttons())
-            btn->setDisabled(true);
+    for(QAbstractButton * btn :  _source_group->buttons()){
+        btn->setDisabled(bDisable);
+    }
 
-        _holdoff_slider->setDisabled(true);
-        _holdoff_spinBox->setDisabled(true);
-        _holdoff_comboBox->setDisabled(true);
-        _margin_slider->setDisabled(true);
-        _channel_comboBox->setDisabled(true);
+    for(QAbstractButton * btn : _type_group->buttons()){
+        btn->setDisabled(bDisable);
+    }
+
+    _holdoff_slider->setDisabled(bDisable);
+    _holdoff_spinBox->setDisabled(bDisable);
+    _holdoff_comboBox->setDisabled(bDisable);
+    _margin_slider->setDisabled(bDisable);
+    _channel_comboBox->setDisabled(bDisable);
+
+    _position_spinBox->setDisabled(bDisable);
+    _position_slider->setDisabled(bDisable);
+
+    if (_session->get_device()->is_file()){
         return;
-    } else {
-        for(QAbstractButton * btn :  _source_group->buttons())
-            btn->setDisabled(false);
-
-        for(QAbstractButton * btn : _type_group->buttons())
-            btn->setDisabled(false);
-            
-        _holdoff_slider->setDisabled(false);
-        _holdoff_spinBox->setDisabled(false);
-        _holdoff_comboBox->setDisabled(false);
-        _margin_slider->setDisabled(false);
-        _channel_comboBox->setDisabled(false);
     }
 
     // TRIGGERPOS
@@ -436,19 +482,26 @@ void DsoTriggerDock::init()
     if (gvar != NULL) {
         uint64_t holdoff = g_variant_get_uint64(gvar);
         g_variant_unref(gvar);
-        for (int i = _holdoff_comboBox->count()-1; i >= 0; i--) {
-            if (holdoff >= _holdoff_comboBox->itemData(i).toDouble()) {
+        
+        auto v = holdoff * 10.0;
+
+        for (int i=0; i<_holdoff_comboBox->count(); i++)
+        {
+            if (v >= _holdoff_comboBox->itemData(i).toDouble()) {
                 _holdoff_comboBox->setCurrentIndex(i);
                 break;
             }
         }
-        if (_holdoff_comboBox->currentData().toDouble() == 1000000000) {
+
+        if (_holdoff_comboBox->currentData().toDouble() == 1000000000)
             _holdoff_slider->setRange(0, 10);
-        } else {
+        else 
             _holdoff_slider->setRange(0, 999);
-        }
-        _holdoff_spinBox->setValue(holdoff * 10.0/_holdoff_comboBox->currentData().toDouble());
+        
+        auto v1 = holdoff * 10.0 / _holdoff_comboBox->currentData().toDouble();
+        _holdoff_spinBox->setValue(v1);
     }
+
     connect(_holdoff_slider, SIGNAL(valueChanged(int)), this, SLOT(hold_changed(int)));
     connect(_holdoff_comboBox, SIGNAL(currentIndexChanged(int)), this, SLOT(hold_changed(int)));
 

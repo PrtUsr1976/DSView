@@ -96,6 +96,7 @@ void _loadApp(AppOptions &o, QSettings &st){
     getFiled("originalData", st, o.originalData, false);
     getFiled("ableSaveLog", st, o.ableSaveLog, false);
     getFiled("logLevel", st, o.logLevel, 3);
+    getFiled("transDecoderDlg", st, o.transDecoderDlg, true);
 
     QString fmt;
     getFiled("protocalFormats", st, fmt, "");
@@ -103,7 +104,7 @@ void _loadApp(AppOptions &o, QSettings &st){
          StringToFormatArray(fmt, o.m_protocolFormats);
     }
    
-    st.endGroup();  
+    st.endGroup();
 }
 
 void _saveApp(AppOptions &o, QSettings &st){
@@ -113,6 +114,7 @@ void _saveApp(AppOptions &o, QSettings &st){
     setFiled("originalData", st, o.originalData);
     setFiled("ableSaveLog", st, o.ableSaveLog);
     setFiled("logLevel", st, o.logLevel);
+    setFiled("transDecoderDlg", st, o.transDecoderDlg);
 
     QString fmt =  FormatArrayToString(o.m_protocolFormats);
     setFiled("protocalFormats", st, fmt);
@@ -123,19 +125,19 @@ void _saveApp(AppOptions &o, QSettings &st){
 
 void _loadDockOptions(DockOptions &o, QSettings &st, const char *group){
     st.beginGroup(group);
-    getFiled("decodeDoc", st, o.decodeDoc, false);
-    getFiled("triggerDoc", st, o.triggerDoc, false);
-    getFiled("measureDoc", st, o.measureDoc, false);
-    getFiled("searchDoc", st, o.searchDoc, false);
+    getFiled("decodeDoc", st, o.decodeDock, false);
+    getFiled("triggerDoc", st, o.triggerDock, false);
+    getFiled("measureDoc", st, o.measureDock, false);
+    getFiled("searchDoc", st, o.searchDock, false);
     st.endGroup();
 }
 
 void _saveDockOptions(DockOptions &o, QSettings &st, const char *group){
     st.beginGroup(group);
-    setFiled("decodeDoc", st, o.decodeDoc);
-    setFiled("triggerDoc", st, o.triggerDoc);
-    setFiled("measureDoc", st, o.measureDoc);
-    setFiled("searchDoc", st, o.searchDoc);
+    setFiled("decodeDoc", st, o.decodeDock);
+    setFiled("triggerDoc", st, o.triggerDock);
+    setFiled("measureDoc", st, o.measureDock);
+    setFiled("searchDoc", st, o.searchDock);
     st.endGroup();
 }
 
@@ -331,6 +333,20 @@ QString GetAppDataDir()
     dsv_err("%s", "Data directory is not exists: ../share/DSView");
     assert(false);   
 #else
+
+#ifdef Q_OS_DARWIN
+    QDir dir1(QCoreApplication::applicationDirPath());
+    //"./res" is not exists
+    if (dir1.cd("res") == false){
+        QDir dir(QCoreApplication::applicationDirPath());
+        // ../share/DSView
+        if (dir.cd("..") && dir.cd("share") && dir.cd("DSView"))
+        {
+            return dir.absolutePath();
+        }
+    }
+#endif
+
     // The bin location
     return QCoreApplication::applicationDirPath();
 #endif

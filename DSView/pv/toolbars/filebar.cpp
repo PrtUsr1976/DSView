@@ -32,6 +32,7 @@
 
 #include "../ui/langresource.h"
 #include "../log.h"
+#include "../interface/icallbacks.h"
 
 namespace pv {
 namespace toolbars {
@@ -104,19 +105,17 @@ void FileBar::changeEvent(QEvent *event)
     QToolBar::changeEvent(event);
 }
 
-
-
 void FileBar::retranslateUi()
 {
-    _file_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_FILE), "File"));
-    _menu_session->setTitle(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_CONFIGURATION), "Con&fig...")); //load,save session file
-    _action_load->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_LOAD), "&Load..."));
-    _action_store->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_STORE), "S&tore..."));
-    _action_default->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_DEFAULT), "&Default..."));
-    _action_open->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_0PEN), "&Open..."));
-    _action_save->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_SAVE), "&Save..."));
-    _action_export->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_EXPORT), "&Export..."));
-    _action_capture->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_FILEBAR_CAPTURE), "&Capture..."));
+    _file_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE), "File"));
+    _menu_session->setTitle(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_CONFIG), "Con&fig...")); //load,save session file
+    _action_load->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_CONFIG_LOAD), "&Load..."));
+    _action_store->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_CONFIG_STORE), "S&tore..."));
+    _action_default->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_CONFIG_DEFAULT), "&Default..."));
+    _action_open->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_OPEN), "&Open..."));
+    _action_save->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_SAVE), "&Save..."));
+    _action_export->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_EXPORT), "&Export..."));
+    _action_capture->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE_CAPTURE), "&Capture..."));
 }
 
 void FileBar::reStyle()
@@ -193,12 +192,21 @@ void FileBar::on_actionDefault_triggered()
              "Cannot find default session file for this device!"), this);
           return;
     }
+   
+    QString file_name = genDefaultSessionFile();
+    
+    sig_load_session(file_name);
+}
+
+QString FileBar::genDefaultSessionFile()
+{   
+    QDir dir(GetResourceDir());
 
     QString driver_name = _session->get_device()->driver_name();
     QString mode_name = QString::number(_session->get_device()->get_work_mode());
     QString file_name = dir.absolutePath() + "/" + driver_name + mode_name +".def.dsc";
 
-    sig_load_session(file_name);
+    return file_name;
 }
 
 void FileBar::on_actionStore_triggered()
@@ -223,6 +231,8 @@ void FileBar::on_actionStore_triggered()
             app._userHistory.sessionDir = fname;
             app.SaveHistory();
         }
+
+        _session->broadcast_msg(DSV_MSG_STORE_CONF_PREV);
          
         sig_store_session(file_name);
     }

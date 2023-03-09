@@ -280,7 +280,7 @@ public:
 
     void viewport_update();
 
-    void update_capture_status();
+    void show_captured_progress(bool triggered, int progress);
 
     bool get_dso_trig_moved();
 
@@ -400,9 +400,8 @@ public:
     void show_wait_trigger();
     void set_device();
     void set_receive_len(uint64_t len);
-
-private:
-   
+    int  get_body_width();
+    int  get_body_height();
 
 private:
 

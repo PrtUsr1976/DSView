@@ -114,6 +114,7 @@ namespace pv
         _session->add_msg_listener(this);
 
         _is_auto_switch_device = false;
+        _is_save_confirm_msg = false;
 
         setup_ui();
 
@@ -202,12 +203,11 @@ namespace pv
         _search_dock->setWidget(_search_widget);
 
         addDockWidget(Qt::RightDockWidgetArea, _protocol_dock);
-
         addDockWidget(Qt::RightDockWidgetArea, _trigger_dock);
         addDockWidget(Qt::RightDockWidgetArea, _dso_trigger_dock);
         addDockWidget(Qt::RightDockWidgetArea, _measure_dock);
         addDockWidget(Qt::BottomDockWidgetArea, _search_dock);
-
+        
         // Set the title
         QString title = QApplication::applicationName() + " v" + QApplication::applicationVersion();
         setWindowTitle(QApplication::translate("MainWindow", title.toLocal8Bit().data(), 0));
@@ -352,12 +352,14 @@ namespace pv
         switch (_session->get_error())
         {
         case SigSession::Hw_err:
+            dsv_info("MainWindow::on_session_error(),Hw_err, stop capture");
             _session->stop_capture();
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_HARDWARE_ERROR), "Hardware Operation Failed");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_HARDWARE_ERROR_DET), 
                       "Please replug device to refresh hardware configuration!");
             break;
         case SigSession::Malloc_err:
+            dsv_info("MainWindow::on_session_error(),Malloc_err, stop capture");
             _session->stop_capture();
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_MALLOC_ERROR), "Malloc Error");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_MALLOC_ERROR_DET), 
@@ -370,6 +372,7 @@ namespace pv
             _session->refresh(0);
             break;
         case SigSession::Data_overflow:
+            dsv_info("MainWindow::on_session_error(),Data_overflow, stop capture");
             _session->stop_capture();
             title = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DATA_OVERFLOW), "Data Overflow");
             details = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DATA_OVERFLOW_DET), 
@@ -447,6 +450,9 @@ namespace pv
 
     bool MainWindow::able_to_close()
     {
+        if (_device_agent->is_hardware() && _session->have_hardware_data() == false){
+            _sampling_bar->commit_settings();
+        }
         // not used, refer to closeEvent of mainFrame
         session_save();
         
@@ -460,34 +466,45 @@ namespace pv
     void MainWindow::on_protocol(bool visible)
     {
         _protocol_dock->setVisible(visible);
+
+        if (!visible)
+            _view->setFocus();
     }
 
     void MainWindow::on_trigger(bool visible)
     {
         if (_device_agent->get_work_mode() != DSO)
         {
-            _trigger_widget->init();
+            _trigger_widget->update_view();
             _trigger_dock->setVisible(visible);
             _dso_trigger_dock->setVisible(false);
         }
         else
         {
-            _dso_trigger_widget->init();
+            _dso_trigger_widget->update_view();
             _trigger_dock->setVisible(false);
             _dso_trigger_dock->setVisible(visible);
         }
-        _trig_bar->update_trig_btn(visible);
+
+        if (!visible)
+            _view->setFocus();
     }
 
     void MainWindow::on_measure(bool visible)
     {
         _measure_dock->setVisible(visible);
+
+        if (!visible)
+            _view->setFocus();
     }
 
     void MainWindow::on_search(bool visible)
     {
         _search_dock->setVisible(visible);
         _view->show_search_cursor(visible);
+
+        if (!visible)
+            _view->setFocus();
     }
 
     void MainWindow::on_screenShot()
@@ -555,6 +572,11 @@ namespace pv
             return;
         }
 
+        if (_session->is_working()){
+            dsv_info("Save data: stop the current device."); 
+            _session->stop_capture();
+        }
+
         _session->set_saving(true);
 
         StoreProgress *dlg = new StoreProgress(_session, this);
@@ -564,6 +586,11 @@ namespace pv
     void MainWindow::on_export()
     {
         using pv::dialogs::StoreProgress;
+
+        if (_session->is_working()){
+            dsv_info("Export data: stop the current device."); 
+            _session->stop_capture();
+        }
 
         StoreProgress *dlg = new StoreProgress(_session, this);
         dlg->export_run();
@@ -596,7 +623,14 @@ namespace pv
         QJsonDocument sessionDoc = QJsonDocument::fromJson(sdata.toUtf8());
 
         _protocol_widget->del_all_protocol();
-        return load_session_json(sessionDoc, bDone);
+        int ret = load_session_json(sessionDoc, bDone);
+
+        if (ret && _device_agent->get_work_mode() == DSO)
+        {
+            _dso_trigger_widget->update_view();
+        }
+
+        return ret;
     }
 
     bool MainWindow::gen_session_json(QJsonObject &sessionVar)
@@ -662,6 +696,7 @@ namespace pv
             s_obj["type"] = s->get_type();
             s_obj["enabled"] = s->enabled();
             s_obj["name"] = s->get_name();
+
             if (s->get_colour().isValid())
                 s_obj["colour"] = QJsonValue::fromVariant(s->get_colour());
             else
@@ -672,7 +707,6 @@ namespace pv
             {
                 s_obj["strigger"] = logicSig->get_trig();
             }
-
             
             if (s->signal_type() == DSO_SIGNAL)
             {
@@ -694,6 +728,7 @@ namespace pv
                 s_obj["mapUnit"] = analogSig->get_mapUnit();
                 s_obj["mapMin"] = analogSig->get_mapMin();
                 s_obj["mapMax"] = analogSig->get_mapMax();
+                s_obj["mapDefault"] = analogSig->get_mapDefault();
             }
             channelVar.append(s_obj);
         }
@@ -776,22 +811,18 @@ namespace pv
                 GVariant *gvar = NULL;
                 int id = 0;
 
-                //dsv_info("read key:'%s'", info->name);
-
                 if (info->datatype == SR_T_BOOL){
                     gvar = g_variant_new_boolean(sessionObj[info->name].toInt());
                 }
                 else if (info->datatype == SR_T_UINT64){
                     //from string text.
-                    gvar = g_variant_new_uint64(sessionObj[info->name].toString().toULongLong());
-                    //dsv_info("uint64:'%s',%llu", info->name, g_variant_get_uint64(gvar));              
+                    gvar = g_variant_new_uint64(sessionObj[info->name].toString().toULongLong());         
                 }
                 else if (info->datatype == SR_T_UINT8){
                     if (sessionObj[info->name].toString() != "")
                         gvar = g_variant_new_byte(sessionObj[info->name].toString().toUInt());
                     else
-                        gvar = g_variant_new_byte(sessionObj[info->name].toInt());
-                    //dsv_info("uint8:'%s',%d", info->name,g_variant_get_byte(gvar));                        
+                        gvar = g_variant_new_byte(sessionObj[info->name].toInt());                       
                 }
                 else if (info->datatype == SR_T_INT16){
                     gvar = g_variant_new_int16(sessionObj[info->name].toInt());
@@ -800,8 +831,7 @@ namespace pv
                     if (sessionObj[info->name].toString() != "")
                         gvar = g_variant_new_double(sessionObj[info->name].toString().toDouble());
                     else
-                        gvar = g_variant_new_double(sessionObj[info->name].toDouble());
-                    //dsv_info("float:'%s',%f", info->name,g_variant_get_double(gvar));    
+                        gvar = g_variant_new_double(sessionObj[info->name].toDouble()); 
                 }
                 else if (info->datatype == SR_T_CHAR){
                     gvar = g_variant_new_string(sessionObj[info->name].toString().toLocal8Bit().data());
@@ -854,8 +884,8 @@ namespace pv
                 for (const QJsonValue &value : sessionObj["channel"].toArray())
                 {
                     QJsonObject obj = value.toObject();
-                    if ((strcmp(probe->name, g_strdup(obj["name"].toString().toStdString().c_str())) == 0) &&
-                        (probe->type == obj["type"].toDouble()))
+                    if (QString(probe->name) == obj["name"].toString() &&
+                        probe->type == obj["type"].toDouble())
                     {
                         probe->vdiv = obj["vdiv"].toDouble();
                         probe->coupling = obj["coupling"].toDouble();
@@ -864,6 +894,7 @@ namespace pv
                         probe->map_unit = g_strdup(obj["mapUnit"].toString().toStdString().c_str());
                         probe->map_min = obj["mapMin"].toDouble();
                         probe->map_max = obj["mapMax"].toDouble();
+                        probe->enabled = obj["enabled"].toBool();
                         break;
                     }
                 }
@@ -880,6 +911,7 @@ namespace pv
                 for (const QJsonValue &value : sessionObj["channel"].toArray())
                 {
                     QJsonObject obj = value.toObject();
+
                     if ((probe->index == obj["index"].toDouble()) &&
                         (probe->type == obj["type"].toDouble()))
                     {
@@ -898,6 +930,12 @@ namespace pv
                         probe->map_unit = g_strdup(obj["mapUnit"].toString().toStdString().c_str());
                         probe->map_min = obj["mapMin"].toDouble();
                         probe->map_max = obj["mapMax"].toDouble();
+
+                        if (obj.contains("mapDefault"))
+                        {
+                            probe->map_default = obj["mapDefault"].toBool();
+                        }
+
                         break;
                     }
                 }
@@ -911,14 +949,14 @@ namespace pv
         // load signal setting
         if (mode == DSO)
         {
-
             for (auto s : _session->get_signals())
             {
                 for (const QJsonValue &value : sessionObj["channel"].toArray())
                 {
                     QJsonObject obj = value.toObject();
-                    if ((strcmp(s->get_name().toStdString().c_str(), g_strdup(obj["name"].toString().toStdString().c_str())) == 0) &&
-                        (s->get_type() == obj["type"].toDouble()))
+
+                    if (s->get_name() ==  obj["name"].toString() &&
+                        s->get_type() ==  obj["type"].toDouble())
                     {
                         s->set_colour(QColor(obj["colour"].toString()));
                        
@@ -951,7 +989,7 @@ namespace pv
                         }
 
                         s->set_colour(QColor(obj["colour"].toString()));
-                        s->set_name(g_strdup(chan_name.toUtf8().data()));
+                        s->set_name(chan_name);
 
                         view::LogicSignal *logicSig = NULL;
                         if ((logicSig = dynamic_cast<view::LogicSignal *>(s)))
@@ -982,7 +1020,7 @@ namespace pv
         }
 
         // update UI settings
-        _sampling_bar->update_sample_rate_selector();
+        _sampling_bar->update_sample_rate_list();
         _trigger_widget->device_updated();
         _view->header_updated();
 
@@ -991,7 +1029,6 @@ namespace pv
         {
             _trigger_widget->set_session(sessionObj["trigger"].toObject());
         }
-        on_trigger(false);
 
         // load decoders
         if (sessionObj.contains("decoder"))
@@ -1008,7 +1045,8 @@ namespace pv
         // load measure
         if (sessionObj.contains("measure"))
         {
-            _view->get_viewstatus()->load_session(sessionObj["measure"].toArray());
+            auto *bottom_bar = _view->get_viewstatus();
+            bottom_bar->load_session(sessionObj["measure"].toArray());
         }
 
         if (gvar_opts != NULL)
@@ -1062,7 +1100,7 @@ namespace pv
     }
 
     void MainWindow::restore_dock()
-    {
+    { 
         // default dockwidget size
         AppConfig &app = AppConfig::Instance();
         QByteArray st = app._frameOptions.windowState;
@@ -1078,29 +1116,15 @@ namespace pv
             }
         }
 
-        if (_device_agent->get_work_mode() != DSO)
-        {
-            _dso_trigger_dock->setVisible(false);
-            _trig_bar->update_trig_btn(_trigger_dock->isVisible());
-        }
-        else
-        {
-            _trigger_dock->setVisible(false);
-            _trig_bar->update_trig_btn(_dso_trigger_dock->isVisible());
-        }
-        if (_device_agent->get_work_mode() != LOGIC)
-        {
-            on_protocol(false);
-        }
-        _trig_bar->update_protocol_btn(_protocol_dock->isVisible());
-        _trig_bar->update_measure_btn(_measure_dock->isVisible());
-        _trig_bar->update_search_btn(_search_dock->isVisible());
+        // Resotre the dock pannel.
+        if (_device_agent->have_instance())
+            _trig_bar->reload();
     }
 
     bool MainWindow::eventFilter(QObject *object, QEvent *event)
     {
         (void)object;
-
+    
         if (event->type() == QEvent::KeyPress)
         {
             const auto &sigs = _session->get_signals();
@@ -1127,31 +1151,31 @@ namespace pv
             case Qt::Key_S:
                 _sampling_bar->run_or_stop();
                 break;
+
             case Qt::Key_I:
                 _sampling_bar->run_or_stop_instant();
                 break;
+
             case Qt::Key_T:
-                if (_device_agent->get_work_mode() == DSO)
-                    on_trigger(!_dso_trigger_dock->isVisible());
-                else if (_device_agent->get_work_mode() == LOGIC)
-                    on_trigger(!_trigger_dock->isVisible());
+                _trig_bar->trigger_clicked();
                 break;
 
             case Qt::Key_D:
-                if (_device_agent->get_work_mode() == LOGIC)
-                    on_protocol(!_protocol_dock->isVisible());
+                _trig_bar->protocol_clicked();
                 break;
 
             case Qt::Key_M:
-                on_measure(!_measure_dock->isVisible());
+                _trig_bar->measure_clicked();
                 break;
+
             case Qt::Key_R:
-                if (_device_agent->get_work_mode() == LOGIC)
-                    on_search(!_search_dock->isVisible());
+                _trig_bar->search_clicked();
                 break;
+
             case Qt::Key_O:
                 _sampling_bar->config_device();
                 break;
+
             case Qt::Key_PageUp:
                 _view->set_scale_offset(_view->scale(),
                                         _view->offset() - _view->get_view_width());
@@ -1161,12 +1185,15 @@ namespace pv
                                         _view->offset() + _view->get_view_width());
 
                 break;
+
             case Qt::Key_Left:
                 _view->zoom(1);
                 break;
+
             case Qt::Key_Right:
                 _view->zoom(-1);
                 break;
+
             case Qt::Key_0:
                 for (auto s : sigs)
                 {
@@ -1182,6 +1209,7 @@ namespace pv
                 _view->setFocus();
                 update();
                 break;
+
             case Qt::Key_1:
                 for (auto s : sigs)
                 {
@@ -1197,6 +1225,7 @@ namespace pv
                 _view->setFocus();
                 update();
                 break;
+
             case Qt::Key_Up:
                 for (auto s : sigs)
                 {
@@ -1211,6 +1240,7 @@ namespace pv
                     }
                 }
                 break;
+
             case Qt::Key_Down:
                 for (auto s : sigs)
                 {
@@ -1225,6 +1255,7 @@ namespace pv
                     }
                 }
                 break;
+
             default:
                 QWidget::keyPressEvent((QKeyEvent *)event);
             }
@@ -1451,22 +1482,34 @@ namespace pv
         _view->status_clear();
         _view->reload();
         _view->set_device();
-        _trigger_widget->init();
+        _trigger_widget->update_view();
         _trigger_widget->device_updated();
-        _trig_bar->reload();
-        _trig_bar->restore_status();
-        _dso_trigger_widget->init();
+        _trig_bar->reload(); 
+        _dso_trigger_widget->update_view();
         _measure_widget->reload();
     }
 
     bool MainWindow::confirm_to_store_data()
-    {
+    {   
+        bool ret = false;
+        _is_save_confirm_msg = true;       
+
         if (_session->have_hardware_data() && _session->is_first_store_confirm())
         {   
             // Only popup one time.
-            return MsgBox::Confirm(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_SAVE_CAPDATE), "Save captured data?"));
+            ret =  MsgBox::Confirm(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_SAVE_CAPDATE), "Save captured data?"));
+
+            if (!ret && _is_auto_switch_device)
+            {
+                dsv_info("The data save confirm end, auto switch to the new device.");
+                _is_auto_switch_device = false;
+                _session->set_default_device();
+                check_usb_device_speed();
+            }
         }
-        return false;
+
+        _is_save_confirm_msg = false;
+        return ret;
     }
 
     void MainWindow::check_session_file_version()
@@ -1499,11 +1542,25 @@ namespace pv
         { 
             QString ses_name = genSessionFileName(true);
 
+            bool bExist = false;
+
             QFile sf(ses_name);
             if (!sf.exists()){
                 dsv_info("Try to load the low version session file.");
                 ses_name =  genSessionFileName(false);
             }
+            else{
+                bExist = true;
+            }
+
+            if (!bExist)
+            {
+                QFile sf2(ses_name);
+                if (!sf2.exists()){
+                    dsv_info("Try to load the default session file.");
+                    ses_name = _file_bar->genDefaultSessionFile();
+                }
+            }            
 
             on_load_session(ses_name);
         }
@@ -1607,7 +1664,11 @@ namespace pv
             break;
 
         case DSV_MSG_START_COLLECT_WORK_PREV:
-            _trigger_widget->try_commit_trigger();
+            if (_device_agent->get_work_mode() == LOGIC)
+                _trigger_widget->try_commit_trigger();
+            else if (_device_agent->get_work_mode() == DSO)
+                _dso_trigger_widget->check_setting();
+
             _view->capture_init();
             _view->on_state_changed(false);
             break;
@@ -1615,16 +1676,17 @@ namespace pv
         case DSV_MSG_START_COLLECT_WORK:
             update_toolbar_view_status();
             _view->on_state_changed(false);
+            _protocol_widget->update_view_status();
             break;
         
         case DSV_MSG_COLLECT_END:
             prgRate(0);
             _view->repeat_unshow();
             _view->on_state_changed(true);
+            _protocol_widget->update_view_status();
             break;
 
         case DSV_MSG_END_COLLECT_WORK:
-            _session->device_event_object()->device_updated();
             update_toolbar_view_status();           
             break;
 
@@ -1640,12 +1702,20 @@ namespace pv
                 _msg->close();
                 _msg = NULL;
             }
-
+  
+            reset_all_view();
             load_device_config();
             _sampling_bar->update_device_list();
-            reset_all_view();
+            
             _logo_bar->dsl_connected(_session->get_device()->is_hardware());
             update_toolbar_view_status();
+            _session->device_event_object()->device_updated();
+
+            if (_device_agent->is_hardware())
+                _session->on_load_config_end();
+            
+            if (_device_agent->get_work_mode() == LOGIC && _device_agent->is_file() == false)
+                _view->auto_set_max_scale();
 
             if (_device_agent->is_file())
             {
@@ -1661,14 +1731,14 @@ namespace pv
                 }
                 
                 _session->start_capture(true);
-            }
+            } 
         }
         break;
 
         case DSV_MSG_DEVICE_OPTIONS_UPDATED:
             _trigger_widget->device_updated();
             _measure_widget->reload();
-            _view->check_calibration();
+            _view->check_calibration();                      
             break;
 
         case DSV_MSG_DEVICE_DURATION_UPDATED:
@@ -1676,15 +1746,18 @@ namespace pv
             _view->timebase_changed();
             break;
 
-        case DSV_MSG_DEVICE_MODE_CHANGED:
-            _sampling_bar->update_sample_rate_selector();
+        case DSV_MSG_DEVICE_MODE_CHANGED:           
             _view->mode_changed(); 
             reset_all_view();
-            load_device_config();
+            load_device_config(); 
             update_toolbar_view_status();
+            _sampling_bar->update_sample_rate_list();
 
-            if (_device_agent->get_work_mode() != LOGIC)
-                _protocol_dock->setVisible(false);
+            if (_device_agent->is_hardware())
+                _session->on_load_config_end();
+            
+            if (_device_agent->get_work_mode() == LOGIC)
+                _view->auto_set_max_scale();
             break;
 
         case DSV_MSG_NEW_USB_DEVICE:
@@ -1692,10 +1765,18 @@ namespace pv
                 if (_session->get_device()->is_demo() == false)
                 {
                     QString msgText = L_S(STR_PAGE_MSG, S_ID(IDS_MSG_TO_SWITCH_DEVICE), "To switch the new device?");
+                    
                     if (MsgBox::Confirm(msgText) == false){
                         _sampling_bar->update_device_list(); // Update the list only.
                         return;
                     }
+                }
+
+                // The store confirm is not processed.
+                if (_is_save_confirm_msg){
+                    _is_auto_switch_device = true;
+                    _sampling_bar->update_device_list();
+                    return;
                 }
 
                 if (confirm_to_store_data())
@@ -1747,8 +1828,19 @@ namespace pv
             break;
 
         case DSV_MSG_CLEAR_DECODE_DATA:
-            _protocol_widget->ResetView();
+            if (_device_agent->get_work_mode() == LOGIC)
+                _protocol_widget->reset_view();
             break;
+        
+        case DSV_MSG_STORE_CONF_PREV:
+            if (_device_agent->is_hardware() && _session->have_hardware_data() == false){
+                _sampling_bar->commit_settings();
+            }
+            break;
+
+        case DSV_MSG_END_DEVICE_OPTIONS:            
+            break;
+
         }
     }
 

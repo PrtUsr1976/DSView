@@ -39,6 +39,10 @@
 #include "../ui/langresource.h"
 #include "../view/view.h"
 
+#define SINGLE_ACTION_ICON  "/oneloop.svg"
+#define REPEAT_ACTION_ICON  "/repeat.svg"
+#define LOOP_ACTION_ICON  "/update.svg"
+
 using std::map;
 using std::max;
 using std::min;
@@ -106,12 +110,12 @@ namespace pv
 
             _action_single = new QAction(this);
             _action_repeat = new QAction(this);
-            _action_realtime = new QAction(this);
+            _action_loop = new QAction(this);
 
             _mode_menu = new QMenu(this);
             _mode_menu->addAction(_action_single);
             _mode_menu->addAction(_action_repeat);
-            _mode_menu->addAction(_action_realtime);
+            _mode_menu->addAction(_action_loop);
             _mode_button.setMenu(_mode_menu);
 
             _mode_button.setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
@@ -131,7 +135,7 @@ namespace pv
             connect(&_sample_count, SIGNAL(currentIndexChanged(int)), this, SLOT(on_samplecount_sel(int)));
             connect(_action_single, SIGNAL(triggered()), this, SLOT(on_mode()));
             connect(_action_repeat, SIGNAL(triggered()), this, SLOT(on_mode()));
-            connect(_action_realtime, SIGNAL(triggered()), this, SLOT(on_mode()));
+            connect(_action_loop, SIGNAL(triggered()), this, SLOT(on_mode()));
             connect(&_sample_rate, SIGNAL(currentIndexChanged(int)), this, SLOT(on_samplerate_sel(int)));
         }
 
@@ -152,11 +156,11 @@ namespace pv
             {
                 if (_device_agent->is_demo())
                 {
-                    _device_type.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DEMO), "Demo"));
+                    _device_type.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DEVICE_TYPE_DEMO), "Demo"));
                 }
                 else if (_device_agent->is_file())
                 {
-                    _device_type.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_FILE), "file"));
+                    _device_type.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DEVICE_TYPE_FILE), "File"));
                 }
                 else
                 {
@@ -176,37 +180,40 @@ namespace pv
                         _device_type.setText("USB UNKNOWN");
                 }
             }
-            _configure_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_OPTION), "Options1"));
-           _mode_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_MODE), "Mode"));
+            _configure_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_DEVICE_OPTION), "Options"));
+           _mode_button.setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_CAPTURE_MODE), "Mode"));
 
             int mode = _device_agent->get_work_mode();
             bool is_working = _session->is_working();
 
-            auto str_start = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_START), "Start");
-            auto str_stop  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_STOP), "Stop");
-            auto str_single  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_SINGLE), "Single");
-            auto str_instant  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_INSTANT), "Instant");
+            auto str_start = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_RUN_START), "Start");
+            auto str_stop  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_RUN_STOP), "Stop");
+            auto str_single  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_ONE_SINGLE), "Single");
+            auto str_instant  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_ONE_INSTANT), "Instant");
+            auto str_one_stop  = L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_ONE_STOP), "Stop");
 
             if (_is_run_as_instant)
             {
                 if (bDev && mode == DSO)
-                    _instant_button.setText(is_working ? str_stop : str_single);
+                    _instant_button.setText(is_working ? str_one_stop : str_single);
                 else
-                    _instant_button.setText(is_working ? str_stop : str_instant);
+                    _instant_button.setText(is_working ? str_one_stop : str_instant);
+
                 _run_stop_button.setText(str_start);
             }
             else
             {
                 _run_stop_button.setText(is_working ? str_stop: str_start);
+
                 if (bDev && mode == DSO)
                     _instant_button.setText(str_single);
                 else
                     _instant_button.setText(str_instant);
             }
 
-            _action_single->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_SINGLE_ACTION), "&Single"));
-            _action_repeat->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_REPEAT_ACTION), "&Repetitive"));
-            _action_realtime->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_REALTIME_ACTION), "Real&time"));
+            _action_single->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_CAPTURE_MODE_SINGLE), "&Single"));
+            _action_repeat->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_CAPTURE_MODE_REPEAT), "&Repetitive"));
+            _action_loop->setText(L_S(STR_PAGE_TOOLBAR, S_ID(IDS_TOOLBAR_CAPTURE_MODE_LOOP), "&Loop"));
         }
 
         void SamplingBar::reStyle()
@@ -244,9 +251,10 @@ namespace pv
                 QString icon2 = _session->is_working() ? "stop.svg" : "start.svg";
                 _run_stop_button.setIcon(QIcon(iconPath + "/" + icon2));
                 _instant_button.setIcon(QIcon(iconPath + "/single.svg"));
-                _action_single->setIcon(QIcon(iconPath + "/oneloop.svg"));
-                _action_repeat->setIcon(QIcon(iconPath + "/repeat.svg"));
-                _action_realtime->setIcon(QIcon(iconPath + "/update.svg"));
+
+                _action_single->setIcon(QIcon(iconPath + SINGLE_ACTION_ICON));
+                _action_repeat->setIcon(QIcon(iconPath + REPEAT_ACTION_ICON));
+                _action_loop->setIcon(QIcon(iconPath + LOOP_ACTION_ICON));
 
                 update_mode_icon();
             }
@@ -271,9 +279,12 @@ namespace pv
 
             if (ret == QDialog::Accepted)
             {
+                if (_session->have_view_data() == false)
+                    this->commit_settings();
+
                 _session->broadcast_msg(DSV_MSG_DEVICE_OPTIONS_UPDATED);
 
-                update_sample_rate_selector();
+                update_sample_rate_list();
 
                 int mode = _device_agent->get_work_mode();
                 GVariant *gvar;
@@ -310,6 +321,8 @@ namespace pv
                             _sample_rate.setDisabled(false);
                     }
                 }
+
+                this->reload();
             }
 
             _session->broadcast_msg(DSV_MSG_END_DEVICE_OPTIONS);
@@ -328,15 +341,16 @@ namespace pv
             const int index_back = _sample_count.currentIndex();
             int i = 0;
 
-            for (i = 0; i < _sample_count.count(); i++)
+            for (i = 0; i < _sample_count.count(); i++){
                 if (_sample_count.itemData(i).value<uint64_t>() == ZeroTimeBase)
                     break;
+            }
 
             _sample_count.setCurrentIndex(i);
             commit_hori_res();
 
             if (_session->is_working() == false)
-                _session->start_capture(true);
+                _session->start_capture(false);
 
             pv::dialogs::WaitingDialog wait(this, _session, SR_CONF_ZERO);
             if (wait.start() == QDialog::Rejected)
@@ -634,7 +648,8 @@ namespace pv
             {
                 for (int i = 0; i < _sample_count.count(); i++)
                 {
-                    if (pre_duration >= _sample_count.itemData(i).value<double>())
+                    double sel_val = _sample_count.itemData(i).value<double>();
+                    if (pre_duration >= sel_val)
                     {
                         _sample_count.setCurrentIndex(i);
                         break;
@@ -690,11 +705,13 @@ namespace pv
             assert(!_updating_sample_count);
             _updating_sample_count = true;
 
-            if (duration != _sample_count.itemData(_sample_count.currentIndex()).value<double>())
+            double cur_duration = _sample_count.itemData(_sample_count.currentIndex()).value<double>();
+            if (duration != cur_duration)
             {
                 for (int i = 0; i < _sample_count.count(); i++)
                 {
-                    if (duration >= _sample_count.itemData(i).value<double>())
+                    double sel_val = _sample_count.itemData(i).value<double>();
+                    if (duration >= sel_val)
                     {
                         _sample_count.setCurrentIndex(i);
                         break;
@@ -839,8 +856,11 @@ namespace pv
         void SamplingBar::on_run_stop()
         {
             if (_session->is_working())
-            {
-                _session->stop_capture();
+            {   
+                _run_stop_action->setEnabled(false);
+                if (_session->stop_capture() == false){
+                    _run_stop_action->setEnabled(true);
+                }
                 return;
             }
 
@@ -884,8 +904,8 @@ namespace pv
                 }
             }
 
-            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_mode()){
-                if (_view != NULL)
+            if (_device_agent->get_work_mode() == LOGIC && _view != NULL){
+                if (_session->is_realtime_refresh())
                     _view->auto_set_max_scale();
             }
 
@@ -895,22 +915,16 @@ namespace pv
 
         void SamplingBar::on_instant_stop()
         {
+            if (_instant_action->isVisible() == false){
+                return;
+            }
+
             if (_session->is_working())
             {
-                bool wait_upload = false;
-
-                if (_session->is_repeat_mode() == false){
-                    GVariant *gvar = _device_agent->get_config(NULL, NULL, SR_CONF_WAIT_UPLOAD);
-                    if (gvar != NULL)
-                    {
-                        wait_upload = g_variant_get_boolean(gvar);
-                        g_variant_unref(gvar);
-                    }
+                _instant_action->setEnabled(false);
+                if (_session->stop_capture() == false){
+                    _instant_action->setEnabled(true);
                 }
-                if (!wait_upload){
-                    _session->stop_capture();
-                }
-
                 return;
             }
             
@@ -949,14 +963,14 @@ namespace pv
                         else
                         {
                             _device_agent->set_config(NULL, NULL, SR_CONF_ZERO, g_variant_new_boolean(false));
-                                update_view_status();
+                            update_view_status();
                         }
                         return;
                     }
                 }
             }
 
-            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_mode()){
+            if (_device_agent->get_work_mode() == LOGIC && _session->is_realtime_refresh()){
                 if (_view != NULL)
                     _view->auto_set_max_scale();
             }
@@ -1034,28 +1048,38 @@ namespace pv
         {
             QString iconPath = GetIconPath();
 
-            if (_device_agent->get_work_mode() == LOGIC)
+            _action_loop->setVisible(false);
+
+            int mode = _device_agent->get_work_mode();
+            if (mode == LOGIC)
             {
-                if (_device_agent->name() == "virtual-session")
-                {
+                if (_device_agent->is_file()){
                     _mode_action->setVisible(false);
                 }
                 else
                 {
-
                     update_mode_icon();
                     _mode_action->setVisible(true);
+                    _action_repeat->setVisible(true);    
+
+                    if (_session->is_loop_mode() && _device_agent->is_stream_mode() == false 
+                        && _device_agent->is_hardware()){
+                        _session->set_operation_mode(OPT_SINGLE);
+                    }
+
+                    if (_device_agent->is_stream_mode() || _device_agent->is_demo())
+                        _action_loop->setVisible(true);
                 }
                 _run_stop_action->setVisible(true);
-                _instant_action->setVisible(true);
+                _instant_action->setVisible(true);      
             }
-            else if (_device_agent->get_work_mode() == ANALOG)
+            else if (mode == ANALOG)
             {
                 _mode_action->setVisible(false);
                 _run_stop_action->setVisible(true);
                 _instant_action->setVisible(false);
             }
-            else if (_device_agent->get_work_mode() == DSO)
+            else if (mode == DSO)
             {
                 _mode_action->setVisible(false);
                 _run_stop_action->setVisible(true);
@@ -1078,20 +1102,27 @@ namespace pv
             }
             else if (act == _action_repeat)
             { 
-                pv::dialogs::Interval interval_dlg(this);
-
-                interval_dlg.set_interval(_session->get_repeat_intvl());
-                interval_dlg.exec();
-
-                if (interval_dlg.is_done())
+                if (_device_agent->is_hardware() && _device_agent->is_stream_mode())
                 {
-                    _session->set_repeat_intvl(interval_dlg.get_interval());
+                    _session->set_repeat_intvl(0.1);
                     _session->set_operation_mode(OPT_REPEAT);
                 }
+                else{
+                    pv::dialogs::Interval interval_dlg(this);
+
+                    interval_dlg.set_interval(_session->get_repeat_intvl());
+                    interval_dlg.exec();
+
+                    if (interval_dlg.is_done())
+                    {
+                        _session->set_repeat_intvl(interval_dlg.get_interval());
+                        _session->set_operation_mode(OPT_REPEAT);
+                    }
+                }             
             }
-            else if (act == _action_realtime)
+            else if (act == _action_loop)
             { 
-                _session->set_operation_mode(OPT_REALTIME);
+                _session->set_operation_mode(OPT_LOOP);
             }
 
             update_mode_icon();
@@ -1132,7 +1163,7 @@ namespace pv
             _device_selector.setCurrentIndex(select_index);
 
             if (cur_dev_handle != _last_device_handle){                
-                update_sample_rate_selector();
+                update_sample_rate_list();
                 _last_device_handle = cur_dev_handle;                
             }
 
@@ -1145,27 +1176,22 @@ namespace pv
         }
 
         void SamplingBar::config_device()
-        {
-            on_configure();
+        {   
+            if (_configure_button.isVisible() && _configure_button.isEnabled()){
+                on_configure();
+            }            
         }
 
-         void SamplingBar::update_view_status()
-         {
+        void SamplingBar::update_view_status()
+        {
             int bEnable = _session->is_working() == false;
             int mode = _session->get_device()->get_work_mode();
 
             _device_type.setEnabled(bEnable);
-            _configure_button.setEnabled(bEnable);            
-            _mode_button.setEnabled(bEnable);
-            _device_type.setEnabled(bEnable);
-
             _mode_button.setEnabled(bEnable);
             _configure_button.setEnabled(bEnable);
             _device_selector.setEnabled(bEnable);
-
-            bool bNotFile = _session->get_device()->is_file() == false;
-            _action_repeat->setVisible(bNotFile);
-            _action_realtime->setVisible(bNotFile);
+            _action_loop->setVisible(false);
 
             if (_session->get_device()->is_file()){
                 _sample_rate.setEnabled(false);
@@ -1174,10 +1200,31 @@ namespace pv
             else if (mode == DSO){               
                 _sample_rate.setEnabled(false);
                 _sample_count.setEnabled(bEnable);
+
+                if (_session->is_working() && _session->is_instant() == false)
+                {
+                    _sample_count.setEnabled(true);
+                }
             }
             else{
                 _sample_rate.setEnabled(bEnable);
                 _sample_count.setEnabled(bEnable);
+
+                if (mode == LOGIC && _session->get_device()->is_hardware())
+                {
+                    int mode_val = 0;
+                    if (_session->get_device()->get_config_value_int16(SR_CONF_OPERATION_MODE, mode_val)){                  
+                        if (mode_val == LO_OP_INTEST){
+                            _sample_rate.setEnabled(false);
+                            _sample_count.setEnabled(false);
+                        }
+                    }
+                }
+                
+                if (_device_agent->have_instance()){
+                    if (_device_agent->is_stream_mode() || _device_agent->is_demo())
+                        _action_loop->setVisible(true);
+                }                
             }
 
             if (_session->is_working()){
@@ -1186,7 +1233,7 @@ namespace pv
             }
             else{
                 _run_stop_button.setEnabled(true);
-                _instant_button.setEnabled(true);
+                _instant_button.setEnabled(true);                
             }
  
             QString iconPath = GetIconPath();
@@ -1203,26 +1250,26 @@ namespace pv
             }
 
             update_mode_icon();       
-         }
+        }
 
-         ds_device_handle SamplingBar::get_next_device_handle()
-         {
-             ds_device_handle h = _next_switch_device;
-             _next_switch_device = NULL_HANDLE;
-             return h;
-         }
+        ds_device_handle SamplingBar::get_next_device_handle()
+        {
+            ds_device_handle h = _next_switch_device;
+            _next_switch_device = NULL_HANDLE;
+            return h;
+        }
 
-         void SamplingBar::update_mode_icon()
-         {  
+        void SamplingBar::update_mode_icon()
+        {  
             QString iconPath = GetIconPath();
 
             if (_session->is_repeat_mode())
-                _mode_button.setIcon(QIcon(iconPath + "/moder.svg"));
-            else if (_session->is_realtime_mode())
-                _mode_button.setIcon(QIcon(iconPath + "/update.svg"));
+                _mode_button.setIcon(QIcon(iconPath + REPEAT_ACTION_ICON));
+            else if (_session->is_loop_mode())
+                _mode_button.setIcon(QIcon(iconPath + LOOP_ACTION_ICON));
             else
-                _mode_button.setIcon(QIcon(iconPath + "/modes.svg")); 
-         }
+                _mode_button.setIcon(QIcon(iconPath + SINGLE_ACTION_ICON));
+        }
 
 
         void SamplingBar::run_or_stop()

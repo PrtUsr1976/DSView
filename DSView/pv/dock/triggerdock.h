@@ -63,7 +63,7 @@ public:
 
     void paintEvent(QPaintEvent *);
 
-    void init();
+    void update_view();
 
     QJsonObject get_session();
     void set_session(QJsonObject ses);
@@ -88,7 +88,7 @@ private:
     bool commit_trigger();
  
 
-public slots:
+private slots:
     void simple_trigger();
     void adv_trigger();
     void widget_enable(int index);
