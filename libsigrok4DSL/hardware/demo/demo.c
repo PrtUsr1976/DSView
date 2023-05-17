@@ -239,7 +239,7 @@ static void get_pattern_mode_from_file(uint8_t device_mode)
     dir = g_dir_open(dir_str,0,NULL);
     if(dir == NULL)
     {
-        return;
+        return 0;
     }
 
     while ((filename = g_dir_read_name(dir)) != NULL)
@@ -270,6 +270,8 @@ static void get_pattern_mode_from_file(uint8_t device_mode)
         pattern_dso_count = index;
     else if(device_mode == ANALOG)
         pattern_analog_count = index;
+
+    return 0;
 }
 
 static void scan_dsl_file(struct sr_dev_inst *sdi)
@@ -438,7 +440,7 @@ static void init_random_data(struct session_vdev * vdev,struct sr_dev_inst *sdi)
             probe_count[cur_probe] -= 1;
         }
     }
-    return;
+    return 0;
 }
 
 
@@ -463,7 +465,7 @@ static GSList *hw_scan(GSList *options)
     if (vdev == NULL)
     {
         sr_err("%s: sdi->priv malloc failed", __func__);
-        return SR_ERR_MALLOC;
+        return devices;
     }
 
     sdi = sr_dev_inst_new(LOGIC, SR_ST_INACTIVE,
@@ -553,7 +555,7 @@ static int hw_dev_open(struct sr_dev_inst *sdi)
         sr_err("%s: vdev->logic_buf malloc failed", __func__);
         return SR_ERR_MALLOC;  
     }
-    init_analog_random_data(vdev);
+    
 
     vdev->logic_buf_len = LOGIC_BUF_LEN;
 
@@ -748,6 +750,7 @@ static int config_get(int id, GVariant **data, const struct sr_dev_inst *sdi,
         *data = g_variant_new_int16(vdev->num_probes);
         break;
     case SR_CONF_HAVE_ZERO:
+        *data = g_variant_new_boolean(FALSE);
         break;
     case SR_CONF_LOAD_DECODER:
         *data = g_variant_new_boolean(sample_generator != PATTERN_RANDOM);
@@ -1168,8 +1171,9 @@ static int hw_dev_acquisition_start(struct sr_dev_inst *sdi,
             }
             packet_time = ANALOG_PACKET_TIME(ANALOG_PACKET_NUM_PER_SEC);
         }
-        if(sample_generator != PATTERN_RANDOM)
-            vdev->analog_buf_len = 0;
+        if(sample_generator == PATTERN_RANDOM)
+            init_analog_random_data(vdev);
+            
         vdev->analog_read_pos = 0;       
 
         sr_session_source_add(-1, 0, 0, receive_data_analog, sdi);
@@ -2042,6 +2046,8 @@ static int receive_data_analog(int fd, int revents, const struct sr_dev_inst *sd
     {
         if(sample_generator != PATTERN_RANDOM)
         {
+            vdev->analog_buf_len = 0;
+
             void* analog_data = g_try_malloc0(ANALOG_DATA_LEN_PER_CYCLE);
             if(analog_data == NULL)
             {
@@ -2156,7 +2162,6 @@ static int receive_data_analog(int fd, int revents, const struct sr_dev_inst *sd
     }
     if(vdev->analog_read_pos + packet_len >= vdev->analog_buf_len - 1 )
     {
-        //用memcpy估计会更好
         uint64_t back_len = vdev->analog_buf_len - vdev->analog_read_pos;
         for (int i = 0; i < back_len; i++)
         {
