@@ -74,9 +74,6 @@ static struct sr_dev_driver *di = &demo_driver_info;
 
 extern struct ds_trigger *trigger;
 
-static void process_dso_data(void* src,void* dsc,uint16_t offset)
-{
-}
 
 static void init_analog_random_data(struct session_vdev * vdev)
 {
@@ -1474,7 +1471,7 @@ static int receive_data_logic_decoder(int fd, int revents, const struct sr_dev_i
 
                 if (!bCheckFile)
                 {
-                    sr_err("cant't locate zip inner file:\"%s\"", file_name);
+                    sr_err("can't locate zip inner file:\"%s\"", file_name);
                     send_error_packet(sdi, vdev, &packet);
                     return FALSE;
                 }
@@ -1521,7 +1518,7 @@ static int receive_data_logic_decoder(int fd, int revents, const struct sr_dev_i
                 // Read the data to buffer.
                 if (unzOpenCurrentFile(vdev->archive) != UNZ_OK)
                 {
-                    sr_err("cant't open zip inner file:\"%s\"", file_name);
+                    sr_err("can't open zip inner file:\"%s\"", file_name);
                     send_error_packet(sdi, vdev, &packet);
                     return FALSE;
                 }
@@ -1781,12 +1778,12 @@ static int receive_data_dso(int fd, int revents, const struct sr_dev_inst *sdi)
                                 }
                             }
 
-                            if (!bCheckFile)
-                            {
-                                sr_err("cant't locate zip inner file:\"%s\"", file_name);
-                                send_error_packet(sdi, vdev, &packet);
-                                return FALSE;
-                            }
+                        if (!bCheckFile)
+                        {
+                            sr_err("cant't locate zip inner file:\"%s\"", file_name);
+                            send_error_packet(sdi, vdev, &packet);
+                            return FALSE;
+                        }
 
                             if (unzGetCurrentFileInfo64(vdev->archive, &fileInfo, szFilePath,
                                                 sizeof(szFilePath), NULL, 0, NULL, 0) != UNZ_OK)
@@ -1929,7 +1926,6 @@ static int receive_data_dso(int fd, int revents, const struct sr_dev_inst *sdi)
 
             uint16_t offset;
             uint16_t high_gate,low_gate;
-            uint16_t test[DSO_PACKET_LEN];
             for(int i = 0 ; i < pack_buffer->post_buf_len; i++)
             {
                 if(i % 2 == 0)
@@ -2129,13 +2125,13 @@ static int receive_data_analog(int fd, int revents, const struct sr_dev_inst *sd
 
             if (unzLocateFile(vdev->archive, file_name, 0) != UNZ_OK)
             {
-                sr_err("cant't locate zip inner file:\"%s\"", file_name);
+                sr_err("can't locate zip inner file:\"%s\"", file_name);
                 send_error_packet(sdi, vdev, &packet);
                 return FALSE;
             }
             if (unzOpenCurrentFile(vdev->archive) != UNZ_OK)
             {
-                sr_err("cant't open zip inner file:\"%s\"", file_name);
+                sr_err("can't open zip inner file:\"%s\"", file_name);
                 send_error_packet(sdi, vdev, &packet);
                 return FALSE;
             }
