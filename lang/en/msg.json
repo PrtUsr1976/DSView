@@ -358,5 +358,17 @@
     {
         "id": "IDS_MSG_NO_ENABLED_CHANNEL",
         "text": "No channels enabled!"
+    },
+    {
+        "id": "IDS_MSG_FILE_NOT_EXIST",
+        "text": "File does not exist!"
+    },
+    {
+        "id": "IDS_MSG_TO_CLEAR_LOG",
+        "text": "Are you sure to clear log file?"
+    },
+    {
+        "id": "IDS_MSG_DEVICE_SPEED_TOO_LOW",
+        "text": "Error, The speed of the USB port that \nthe device connected is too low!"
     }
 ]

@@ -91,13 +91,14 @@ namespace pv
         _noData_cnt = 0;
         _data_lock = false;
         _data_updated = false;
-        _opt_mode = OPT_SINGLE;
+        _clt_mode = COLLECT_SINGLE;
         _rt_refresh_time_id = 0;
         _rt_ck_refresh_time_id = 0;
         _view_data = NULL;
         _capture_data = NULL;
         _is_stream_mode = false;
         _is_action = false;
+        _decoder_pannel = NULL;
 
         _data_list.push_back(new SessionData());
         _data_list.push_back(new SessionData());
@@ -216,7 +217,7 @@ namespace pv
 
         ds_device_handle old_dev = _device_agent.handle();
 
-        set_operation_mode(OPT_SINGLE);
+        set_collect_mode(COLLECT_SINGLE);
 
         _callback->trigger_message(DSV_MSG_CURRENT_DEVICE_CHANGE_PREV);
 
@@ -510,19 +511,19 @@ namespace pv
             if (_device_agent.is_hardware()){
                 _is_stream_mode = _device_agent.is_stream_mode();
             }
-            else if (_device_agent.is_demo()){
+            else if (_device_agent.is_demo() || _device_agent.is_file()){
                 _is_stream_mode = true;
             }
 
             if (is_loop_mode() && !_is_stream_mode){
-                set_operation_mode(OPT_SINGLE); // Reset the capture mode.
+                set_collect_mode(COLLECT_SINGLE); // Reset the capture mode.
             }
 
             if (is_loop_mode() && _device_agent.is_demo())
             {
                 QString opt_mode = _device_agent.get_demo_operation_mode();
                 if (opt_mode != "random"){
-                    set_operation_mode(OPT_SINGLE);
+                    set_collect_mode(COLLECT_SINGLE);
                 }
             }
 
@@ -1376,14 +1377,15 @@ namespace pv
     }
 
     bool SigSession::add_decoder(srd_decoder *const dec, bool silent, DecoderStatus *dstatus,
-                                 std::list<pv::data::decode::Decoder *> &sub_decoders)
+                                 std::list<pv::data::decode::Decoder *> &sub_decoders, view::Trace* &out_trace)
     {
-
         if (dec == NULL)
         {
             dsv_err("%s", "Decoder instance is null!");
             assert(false);
         }
+
+        out_trace = NULL;
 
         dsv_info("Create new decoder,name:\"%s\",id:\"%s\"", dec->name, dec->id);
 
@@ -1398,11 +1400,14 @@ namespace pv
 
             // Make a list of all the probes
             std::vector<const srd_channel *> all_probes;
-            for (const GSList *i = dec->channels; i; i = i->next)
-                all_probes.push_back((const srd_channel *)i->data);
 
-            for (const GSList *i = dec->opt_channels; i; i = i->next)
+            for (const GSList *i = dec->channels; i; i = i->next){
                 all_probes.push_back((const srd_channel *)i->data);
+            }
+
+            for (const GSList *i = dec->opt_channels; i; i = i->next){
+                all_probes.push_back((const srd_channel *)i->data);
+            }
 
             decoder_stack->stack().front()->set_probes(probes);
 
@@ -1415,6 +1420,15 @@ namespace pv
             {
                 trace->decoder()->add_sub_decoder(sub);
             }
+
+            if (sub_decoders.size() > 0){
+                auto lst_sub = sub_decoders.end();
+                lst_sub--;
+                QString sub_dec_name((*lst_sub)->decoder()->name);
+                if (sub_dec_name != "")
+                    trace->set_name(sub_dec_name);
+            }
+
             sub_decoders.clear();
 
             // set view early for decode start/end region setting
@@ -1441,13 +1455,15 @@ namespace pv
                 _decode_traces.push_back(trace);
 
                 // add decode task from ui
-                if (!silent)
+                if (!silent && have_view_data())
                 {
                     add_decode_task(trace);
                 }
 
                 signals_changed();
                 data_updated();
+                
+                out_trace = trace;
             }
             else
             {
@@ -1939,7 +1955,11 @@ namespace pv
 
         case DS_EV_INACTIVE_DEVICE_DETACH:
             _callback->trigger_message(DSV_MSG_DEVICE_LIST_UPDATED); // Update list only.
-            break;    
+            break;
+        
+        case DS_EV_DEVICE_SPEED_NOT_MATCH:
+            _callback->trigger_message(DS_EV_DEVICE_SPEED_NOT_MATCH);
+            break;
 
         default:
             dsv_err("%s", "Error!Unknown device event.");
@@ -1960,13 +1980,13 @@ namespace pv
         }
     }
 
-    void SigSession::set_operation_mode(COLLECT_OPT_MODE m)
+    void SigSession::set_collect_mode(DEVICE_COLLECT_MODE m)
     {
         assert(!_is_working);
 
-        if (_opt_mode != m)
+        if (_clt_mode != m)
         {
-            _opt_mode = m;
+            _clt_mode = m;
             _repeat_hold_prg = 0;
         }
 
@@ -2099,6 +2119,13 @@ namespace pv
 
         case DSV_MSG_COLLECT_END:   
             break;
+
+        case DS_EV_DEVICE_SPEED_NOT_MATCH:
+            {
+                QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_DEVICE_SPEED_TOO_LOW), "Speed too low!"));
+                _callback->delay_prop_msg(strMsg);
+            }
+            break;
         }     
     }
 
@@ -2114,6 +2141,8 @@ namespace pv
 
         if (cur_mode != mode)
         {
+            set_collect_mode(COLLECT_SINGLE);
+
             _device_agent.set_config_int16(SR_CONF_DEVICE_MODE, mode);
 
             if (cur_mode == LOGIC){
@@ -2210,14 +2239,6 @@ namespace pv
         }
     }
 
-    void SigSession::set_decoder_row_label(int index, QString label)
-    {
-        auto trace = get_decoder_trace(index);
-        if (trace != NULL){
-            trace->set_name(label);
-        }
-    }
-
     void SigSession::clear_signals()
     {   
         DESTROY_OBJECT(_math_trace);
@@ -2264,6 +2285,31 @@ namespace pv
     {
         _view_data->clear();
         data_updated();
+    }
+
+    void SigSession::set_trace_name(view::Trace *trace, QString name)
+    {
+        assert(trace);
+
+        trace->set_name(name);
+
+        int traceType = trace->get_type();
+
+        if (traceType == SR_CHANNEL_LOGIC || traceType == SR_CHANNEL_ANALOG)
+        { 
+            _device_agent.set_channel_name(trace->get_index(), name.toUtf8());
+        }
+        else if (traceType == SR_CHANNEL_DECODER && _decoder_pannel != NULL){
+            _decoder_pannel->update_deocder_item_name(trace, name.toUtf8().data());
+        }
+    }
+
+    void SigSession::set_decoder_row_label(int index, QString label)
+    {
+        auto trace = get_decoder_trace(index);
+        if (trace != NULL){
+            trace->set_name(label);
+        }
     }
 
 } // namespace pv

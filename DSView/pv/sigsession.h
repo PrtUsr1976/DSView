@@ -74,15 +74,18 @@ class LissajousTrace;
 class MathTrace;
 }
 
-enum DEVICE_STATUS_TYPE{
+enum DEVICE_STATUS_TYPE
+{
     ST_INIT = 0,
     ST_RUNNING = 1,
     ST_STOPPED = 2,
 };
-enum COLLECT_OPT_MODE{
-    OPT_SINGLE = 0,
-    OPT_REPEAT = 1, 
-    OPT_LOOP = 2,
+
+enum DEVICE_COLLECT_MODE
+{
+    COLLECT_SINGLE = 0,
+    COLLECT_REPEAT = 1, 
+    COLLECT_LOOP = 2,
 }; 
 
 class SessionData
@@ -199,7 +202,7 @@ public:
 	std::vector<view::Signal*>& get_signals(); 
 
     bool add_decoder(srd_decoder *const dec, bool silent, DecoderStatus *dstatus, 
-                        std::list<pv::data::decode::Decoder*> &sub_decoders);
+                        std::list<pv::data::decode::Decoder*> &sub_decoders, view::Trace* &out_trace);
     int get_trace_index_by_key_handel(void *handel);
     void remove_decoder(int index);
     void remove_decoder_by_key_handel(void *handel); 
@@ -329,24 +332,28 @@ public:
         return _device_status == ST_STOPPED;
     }
 
-    void set_operation_mode(COLLECT_OPT_MODE m);
+    void set_collect_mode(DEVICE_COLLECT_MODE m);
+
+    inline int get_collect_mode(){
+        return (int)_clt_mode;
+    }
 
     inline bool is_repeat_mode(){
-        return _opt_mode == OPT_REPEAT;
+        return _clt_mode == COLLECT_REPEAT;
     }
 
     inline bool is_single_mode(){
-        return _opt_mode == OPT_SINGLE;
+        return _clt_mode == COLLECT_SINGLE;
     }
 
     inline bool is_loop_mode(){
-        return _opt_mode == OPT_LOOP;
+        return _clt_mode == COLLECT_LOOP;
     }
 
     bool is_realtime_refresh();
 
     inline bool is_repeating(){
-        return _opt_mode == OPT_REPEAT && !_is_instant;
+        return _clt_mode == COLLECT_REPEAT && !_is_instant;
     }
 
     inline void session_save(){
@@ -399,9 +406,6 @@ public:
     void add_msg_listener(IMessageListener *ln);
     void broadcast_msg(int msg);    
     bool have_new_realtime_refresh(bool keep);
-
-    void set_decoder_row_label(int index, QString label);
-
     view::DecodeTrace* get_decoder_trace(int index);
     view::Signal* get_signal_by_index(int index);
 
@@ -417,6 +421,12 @@ public:
     }
 
     void clear_view_data();
+    void set_trace_name(view::Trace *trace, QString name);
+    void set_decoder_row_label(int index, QString label);
+
+    inline void set_decoder_pannel(IDecoderPannel *pannel){
+        _decoder_pannel = pannel;
+    }
 
 private:
     void set_cur_samplelimits(uint64_t samplelimits);
@@ -559,7 +569,7 @@ private:
     int         _confirm_store_time_id;
     uint64_t    _rt_refresh_time_id;
     uint64_t    _rt_ck_refresh_time_id;
-    COLLECT_OPT_MODE    _opt_mode;
+    DEVICE_COLLECT_MODE    _clt_mode;
     bool        _is_stream_mode;
     
     bool        _is_action;
@@ -573,6 +583,7 @@ private:
     SessionData       *_view_data;
     SessionData       *_capture_data;
     std::vector<SessionData*> _data_list;
+    IDecoderPannel  *_decoder_pannel;
    
 private:
 	// TODO: This should not be necessary. Multiple concurrent

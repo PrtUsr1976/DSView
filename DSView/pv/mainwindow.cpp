@@ -186,6 +186,8 @@ namespace pv
         _protocol_widget = new dock::ProtocolDock(_protocol_dock, *_view, _session);
         _protocol_dock->setWidget(_protocol_widget);
 
+        _session->set_decoder_pannel(_protocol_widget);
+
         // measure dock
         _measure_dock = new QDockWidget(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MEASURE_DOCK_TITLE), "Measurement"), this);
         _measure_dock->setObjectName("measure_dock");
@@ -654,6 +656,11 @@ namespace pv
         sessionVar["Language"] = QJsonValue::fromVariant(app._frameOptions.language);
         sessionVar["Title"] = QJsonValue::fromVariant(title);
 
+        if (_device_agent->is_hardware() && _device_agent->get_work_mode() == LOGIC)
+        {
+            sessionVar["CollectMode"] = _session->get_collect_mode();
+        }
+
         gvar_opts = _device_agent->get_config_list(NULL, SR_CONF_DEVICE_SESSIONS);
         if (gvar_opts == NULL)
         {
@@ -780,7 +787,12 @@ namespace pv
         {
             dsv_err("%s", "session file version is error!");
             return false;
-        }            
+        }
+
+        if (sessionObj.contains("CollectMode") && _device_agent->is_hardware()){
+            int collect_mode = sessionObj["CollectMode"].toInt();
+            _session->set_collect_mode((DEVICE_COLLECT_MODE)collect_mode);
+        }
 
         int conf_dev_mode = sessionObj["DeviceMode"].toInt();
 
@@ -1847,7 +1859,9 @@ namespace pv
                     return;
                 }
 
-                if (confirm_to_store_data())
+                int mode = _device_agent->get_work_mode();
+
+                if (mode != DSO && confirm_to_store_data())
                 {
                     _is_auto_switch_device = true;
 
@@ -1928,8 +1942,7 @@ namespace pv
                 
                 if(pattern_mode != _pattern_mode)
                 {
-                    _pattern_mode = pattern_mode;
-                    _device_agent->set_config_bool(SR_CONF_DEMO_INIT, true);
+                    _pattern_mode = pattern_mode; 
 
                     _device_agent->update();
                     _session->clear_view_data();
@@ -1939,7 +1952,7 @@ namespace pv
                     _protocol_widget->del_all_protocol();
                         
                     if(_pattern_mode != "random"){
-                        _session->set_operation_mode(OPT_SINGLE);
+                        _session->set_collect_mode(COLLECT_SINGLE);
                         StoreSession ss(_session);
                         QJsonArray deArray = get_decoder_json_from_file(_device_agent->path());
                         ss.load_decoders(_protocol_widget, deArray);
