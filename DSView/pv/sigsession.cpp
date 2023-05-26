@@ -865,9 +865,9 @@ namespace pv
         }
  
         clear_signals();
-
         std::vector<view::Signal *>().swap(_signals);
         _signals = sigs;
+        make_channels_view_index();
 
         spectrum_rebuild();
         lissajous_disable();
@@ -889,6 +889,7 @@ namespace pv
         int logic_chan_num = 0;
         int dso_chan_num = 0;
         int all_chann_num = 0;
+        int start_view_dex = -1;
 
         set_cur_snap_samplerate(_device_agent.get_sample_rate());
         set_cur_samplelimits(_device_agent.get_sample_limit());
@@ -917,6 +918,8 @@ namespace pv
                             if ((*i)->signal_type() == SR_CHANNEL_LOGIC){
                                 view::LogicSignal *logicSig = (view::LogicSignal*)(*i);
                                 signal = new view::LogicSignal(logicSig, _view_data->get_logic(), probe);
+                                if (logicSig->get_view_index() < start_view_dex || start_view_dex == -1)
+                                    start_view_dex = logicSig->get_view_index();
                             }
                                
                             break;
@@ -962,10 +965,22 @@ namespace pv
 
         if (!sigs.empty())
         { 
+            std::vector<int> view_indexs;
+            for(auto s : _signals){
+                view_indexs.push_back(s->get_view_index());
+            }
+
             dsv_info("SigSession::reload(), clear signals");
             clear_signals();
             std::vector<view::Signal *>().swap(_signals);
             _signals = sigs;
+            make_channels_view_index(start_view_dex);
+
+            if (_device_agent.get_work_mode() == LOGIC){
+                for (int i=0; i<view_indexs.size() && i<_signals.size(); i++){
+                    _signals[i]->set_view_index(view_indexs[i]);
+                }
+            }
         }
 
         spectrum_rebuild();
@@ -2322,11 +2337,15 @@ namespace pv
         return NULL;
     }
 
-    void SigSession::set_channel_view_index(int orgIndex, int viewIndex)
+    void SigSession::make_channels_view_index(int start_dex)
     {
-        auto trace = get_channel_by_index(orgIndex);
-        if (trace != NULL){
-            trace->set_view_index(viewIndex);
+        int index = 0;
+
+        if (start_dex != -1)
+            index  = start_dex;
+
+        for(auto t : _signals){
+            t->set_view_index(index++);
         }
     }
 

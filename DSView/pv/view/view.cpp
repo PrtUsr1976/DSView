@@ -27,6 +27,7 @@
 #include <QEvent>
 #include <QMouseEvent>
 #include <QScrollBar>
+#include <algorithm>
 
 #include "groupsignal.h"
 #include "decodetrace.h"
@@ -47,6 +48,7 @@
 #include "../dialogs/lissajousoptions.h"
 #include "../dsvdef.h"
 #include "../log.h"
+#include "../config/appconfig.h"
 
 
 using namespace std;
@@ -365,24 +367,52 @@ void View::get_traces(int type, std::vector<Trace*> &traces)
         traces.push_back(math);
     }
 
-    stable_sort(traces.begin(), traces.end(), compare_trace_v_offsets);
+    sort(traces.begin(), traces.end(), compare_trace_v_offsets);
 }
 
-bool View::compare_trace_v_offsets(const Trace *a,
-    const Trace *b)
+bool View::compare_trace_v_offsets(const Trace *a, const Trace *b)
 {
     assert(a);
     assert(b);
 
     Trace *a1 = const_cast<Trace*>(a);
     Trace *b1 = const_cast<Trace*>(b);
+    int v1 = 0;
+    int v2 = 0;
 
-    if (a1->get_type() != b1->get_type())
-        return a1->get_type() < b1->get_type();
-    else if (a1->get_type() == SR_CHANNEL_DSO || a1->get_type() == SR_CHANNEL_ANALOG)
-        return a1->get_index() < b1->get_index();
-    else
-        return a1->get_v_offset() < b1->get_v_offset();
+    if (a1->get_type() != b1->get_type()){
+        v1 = a1->get_type();
+        v2 = b1->get_type();
+    } 
+    else if (a1->get_type() == SR_CHANNEL_DSO || a1->get_type() == SR_CHANNEL_ANALOG){
+        v1 = a1->get_index();
+        v2 = b1->get_index();
+    } 
+    else{
+        v1 = a1->get_v_offset();
+        v2 = b1->get_v_offset();
+    }
+    return v1 < v2;
+}
+
+bool View::compare_trace_view_index(const Trace *a, const Trace *b)
+{
+    assert(a);
+    assert(b);
+
+    Trace *a1 = const_cast<Trace*>(a);
+    Trace *b1 = const_cast<Trace*>(b);
+    return a1->get_view_index() < b1->get_view_index();
+}
+
+bool View::compare_trace_y(const Trace *a, const Trace *b)
+{
+    assert(a);
+    assert(b);
+
+    Trace *a1 = const_cast<Trace*>(a);
+    Trace *b1 = const_cast<Trace*>(b);
+    return a1->get_v_offset() < b1->get_v_offset();
 }
 
 void View::show_cursors(bool show)
@@ -459,11 +489,16 @@ void View::receive_trigger(quint64 trig_pos)
 {
     const double time = trig_pos * 1.0 / _session->cur_snap_samplerate();
     _trig_cursor->set_index(trig_pos);
+
     if (ds_trigger_get_en() ||
         _device_agent->is_virtual() ||
         _device_agent->get_work_mode() == DSO) {
         _show_trig_cursor = true;
-        set_scale_offset(_scale,  (time / _scale) - (get_view_width() / 2));
+
+        AppConfig &app = AppConfig::Instance();
+        if (app._appOptions.trigPosDisplayInMid){
+            set_scale_offset(_scale,  (time / _scale) - (get_view_width() / 2));
+        }
     }
 
     _ruler->update();
@@ -569,8 +604,6 @@ void View::update_scale_offset()
     _preScale = _scale;
     _preOffset = _offset;
 
-    //_trig_cursor->set_index(_session->get_trigger_pos());
-
     _ruler->update();
     viewport_update();
 }
@@ -597,11 +630,18 @@ void View::signals_changed()
     get_traces(ALL_VIEW, traces);
 
     for(auto t : traces) {
-        if (_trace_view_map[t->get_type()] == TIME_VIEW)
+        if (_trace_view_map[t->get_type()] == TIME_VIEW){
             time_traces.push_back(t);
-        else if (_trace_view_map[t->get_type()] == FFT_VIEW)
+        }
+        else if (_trace_view_map[t->get_type()] == FFT_VIEW){
             if (t->enabled())
                 fft_traces.push_back(t);
+        }
+
+        if (t->get_type() == SR_CHANNEL_LOGIC)
+            logic_traces.push_back(t);
+        else if (t->get_type() == SR_CHANNEL_DECODER)
+            decoder_traces.push_back(t);
     }
 
     if (!fft_traces.empty()) {
@@ -611,6 +651,7 @@ void View::signals_changed()
             _viewport_list.push_back(_fft_viewport);
             _vsplitter->refresh();
         }
+
         for(auto t : fft_traces) {
             t->set_view(this);
             t->set_viewport(_fft_viewport);
@@ -624,9 +665,12 @@ void View::signals_changed()
 
         // Find the _fft_viewport in the stack
         std::list< QWidget *>::iterator iter = _viewport_list.begin();
-        for(unsigned int i = 0; i < _viewport_list.size(); i++, iter++)
+
+        for(unsigned int i = 0; i < _viewport_list.size(); i++, iter++){
             if ((*iter) == _fft_viewport)
                 break;
+        }
+
         // Delete the element
         if (iter != _viewport_list.end())
             _viewport_list.erase(iter);
@@ -645,9 +689,11 @@ void View::signals_changed()
 
         if (_device_agent->have_instance() == false){
             assert(false);
-        } 
+        }
+        
+        int mode = _device_agent->get_work_mode();
 
-        if (_device_agent->get_work_mode() == LOGIC) {
+        if (mode == LOGIC) {
             int v;
             bool ret;
 
@@ -676,12 +722,39 @@ void View::signals_changed()
 
         _spanY = _signalHeight + 2 * actualMargin;
         int next_v_offset = actualMargin;
+        
+        //Make list by view-index;
+        if (mode == LOGIC)
+        {   
+            time_traces.clear();
+
+            std::vector<Trace*> all_traces;
+
+            for(auto t : logic_traces){
+                all_traces.push_back(t);
+            }
+
+            for(auto t : decoder_traces){
+                if (t->get_view_index() != -1)
+                    all_traces.push_back(t);
+                else
+                    time_traces.push_back(t);
+            }
+
+            sort(all_traces.begin(), all_traces.end(), compare_trace_view_index);    
+
+            for(auto t : all_traces){
+                time_traces.push_back(t);
+            }
+        }
 
         for(auto t : time_traces) {
             t->set_view(this);
             t->set_viewport(_time_viewport);
+
             if (t->rows_size() == 0)
                 continue;
+
             const double traceHeight = _signalHeight*t->rows_size();
             t->set_totalHeight((int)traceHeight);
             t->set_v_offset(next_v_offset + 0.5 * traceHeight + actualMargin);
@@ -1257,6 +1330,12 @@ int  View::get_body_height()
         return _time_viewport->height();
     return 0;
 }
+
+ void View::update_view_port()
+ {
+    if (_time_viewport)
+        _time_viewport->update();
+ }
 
 } // namespace view
 } // namespace pv
