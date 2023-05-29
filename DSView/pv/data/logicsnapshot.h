@@ -31,7 +31,7 @@
 #include <vector>
 #include <map>
 
-#define CHANNEL_MAX_COUNT 512
+#define CHANNEL_MAX_COUNT 64
 
 namespace LogicSnapshotTest {
 class Pow2;
@@ -73,6 +73,12 @@ private:
         void *lbp[Scale];
     };
 
+    struct BlockIndex
+    {
+        uint64_t    root_index;
+        uint64_t    lbp_index;
+    };
+
 public:
     typedef std::pair<uint64_t, bool> EdgePair;
 
@@ -94,7 +100,7 @@ public:
 
 	void append_payload(const sr_datafeed_logic &logic);
 
-    const uint8_t * get_samples(uint64_t start_sample, uint64_t& end_sample, int sig_index);
+    const uint8_t * get_samples(uint64_t start_sample, uint64_t& end_sample, int sig_index, void **lbp=NULL);
 
     bool get_sample(uint64_t index, int sig_index);
 
@@ -129,6 +135,12 @@ public:
     }
 
     void decode_end();
+
+    void free_decode_lpb(void *lbp);
+
+    inline bool is_able_free(){
+        return _able_free;
+    }
 
 private:
     bool get_sample_unlock(uint64_t index, int sig_index);
@@ -222,6 +234,7 @@ private:
     uint64_t    _loop_offset;
     bool        _able_free;
     std::vector<void*> _free_block_list;
+    struct BlockIndex _cur_ref_block_indexs[CHANNEL_MAX_COUNT];
  
 	friend class LogicSnapshotTest::Pow2;
 	friend class LogicSnapshotTest::Basic;
