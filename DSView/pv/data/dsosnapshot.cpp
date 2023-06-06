@@ -48,7 +48,9 @@ DsoSnapshot::DsoSnapshot() :
     _envelope_en = false;
     _envelope_done = false;
     _instant = false;
-    _threshold = 0; 
+    _threshold = 0;
+    _measure_voltage_factor1 = 0;
+    _measure_voltage_factor2 = 0;
 
 	memset(_envelope_levels, 0, sizeof(_envelope_levels));
 }
@@ -97,7 +99,6 @@ void DsoSnapshot::clear()
     free_data();
     free_envelop();
     init_all();
-    _have_data  = false;
     _envelope_en = false;
 }
 
@@ -222,8 +223,6 @@ void DsoSnapshot::append_payload(const sr_datafeed_dso &dso)
         // Generate the first mip-map from the data
         if (_envelope_en)
             append_payload_to_envelope_levels(dso.samplerate_tog);
-
-        _have_data = true;
     }
 }
 

@@ -375,6 +375,21 @@ namespace pv
         _capture_data->get_logic()->set_samplerate(samplerate);
         _capture_data->get_analog()->set_samplerate(samplerate);
         _capture_data->get_dso()->set_samplerate(samplerate);
+
+        if (_device_agent.get_work_mode() == DSO)
+        {
+            for(auto s : _signals){
+                if (s->get_type() == SR_CHANNEL_DSO){
+                    view::DsoSignal *ch = (view::DsoSignal*)s;
+                    uint64_t k = ch->get_vDial()->get_value();
+
+                    if (ch->get_index() == 0)
+                        _capture_data->get_dso()->set_measure_voltage_factor1(k);
+                    else
+                        _capture_data->get_dso()->set_measure_voltage_factor2(k);                                                              
+                }
+            }
+        }
   
         // DecoderStack
         for (auto d : _decode_traces)
@@ -480,7 +495,7 @@ namespace pv
             dsv_err("%s", "Error!No device selected");
             assert(false);
         }
-        if (_device_agent.is_collecting())
+        if (_device_status == ST_RUNNING || _device_agent.is_collecting())
         {
             dsv_err("%s", "Error!Device is running.");
             return false;
@@ -1314,6 +1329,8 @@ namespace pv
         }
         case SR_DF_END:
         {
+            dsv_info("------------SR_DF_END packet.");
+
             _capture_data->get_logic()->capture_ended();
             _capture_data->get_dso()->capture_ended();
             _capture_data->get_analog()->capture_ended();

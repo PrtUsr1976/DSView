@@ -109,7 +109,6 @@ void LogicSnapshot::clear()
     std::lock_guard<std::mutex> lock(_mutex);
     free_data();
     init_all();
-    _have_data = false;
 }
 
 void LogicSnapshot::first_payload(const sr_datafeed_logic &logic, uint64_t total_sample_count, GSList *channels, bool able_free)
@@ -202,8 +201,6 @@ void LogicSnapshot::append_payload(const sr_datafeed_logic &logic)
     std::lock_guard<std::mutex> lock(_mutex);
 
     append_cross_payload(logic);
-
-    _have_data = true;
 }
 
 void LogicSnapshot::append_cross_payload(const sr_datafeed_logic &logic)
@@ -587,7 +584,7 @@ const uint8_t *LogicSnapshot::get_samples(uint64_t start_sample, uint64_t &end_s
     assert(start_sample <= end_sample);
 
     start_sample += _loop_offset;
-    _ring_sample_count += _loop_offset;   
+    _ring_sample_count += _loop_offset;
 
     int order = get_ch_order(sig_index);
     uint64_t index0 = start_sample >> (LeafBlockPower + RootScalePower);
@@ -600,7 +597,6 @@ const uint8_t *LogicSnapshot::get_samples(uint64_t start_sample, uint64_t &end_s
 
     end_sample = min(end_sample + 1, sample_count);
 
-    end_sample -= _loop_offset;
     _ring_sample_count -= _loop_offset;
 
     if (order == -1 || _ch_data[order][index0].lbp[index1] == NULL)
