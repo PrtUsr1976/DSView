@@ -65,6 +65,7 @@ struct AppOptions
     bool  trigPosDisplayInMid;
     bool  displayProfileInBar;
     bool  swapBackBufferAlways;
+    float fontSize;
 
     std::vector<StringPair> m_protocolFormats;
 };
@@ -106,6 +107,22 @@ struct UserHistory
   QString   exportFormat;
 };
 
+struct FontParam
+{
+  QString   name;
+  float     size;
+};
+
+struct FontOptions
+{
+  FontParam toolbar;
+  FontParam channelLabel;
+  FontParam channelBody;
+  FontParam ruler;
+  FontParam title;
+  FontParam other;
+};
+
 class AppConfig
 {
 private:
@@ -126,11 +143,11 @@ public:
 
   inline bool IsLangCn()
   {
-    return _frameOptions.language == LAN_CN;
+    return frameOptions.language == LAN_CN;
   }
 
 public:
-  AppOptions    _appOptions;
-  UserHistory   _userHistory;
-  FrameOptions  _frameOptions;
+  AppOptions    appOptions;
+  UserHistory   userHistory;
+  FrameOptions  frameOptions;
 };

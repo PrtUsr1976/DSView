@@ -29,8 +29,9 @@
 #include <QVBoxLayout>
 #include <QAbstractButton>
 #include "../dsvdef.h"
-
 #include "../ui/langresource.h"
+#include "../config/appconfig.h"
+#include "../ui/fun.h"
 
 namespace pv {
 namespace dialogs {
@@ -125,6 +126,19 @@ void DSMessageBox::on_button(QAbstractButton *btn)
     } 
     else
         reject();
+}
+
+int DSMessageBox::exec()
+{
+    QFont font = this->font();
+    font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
+    ui::set_form_font(this, font);
+
+    if (_titlebar != NULL){
+        _titlebar->update_font();
+    }
+
+    return QDialog::exec();
 }
 
 } // namespace dialogs

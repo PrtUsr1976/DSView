@@ -702,5 +702,9 @@
     {
         "id": "IDS_DLG_USE_ABORT_DATA_REPEAT",
         "text": "重复模式下允许使用中途停止的数据"
+    },
+    {
+        "id": "IDS_DLG_FONT_SIZE",
+        "text": "字体大小"
     }
 ]

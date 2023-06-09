@@ -22,7 +22,20 @@
 #pragma once
 
 #include <QObject>
-#include <QWidget> 
+#include <QWidget>
+#include <QStringList>
+
+class QComboBox;
+
+struct FontBindInfo
+{
+    QComboBox   *name_box;
+    QComboBox   *size_box;
+    QString     lang_id;
+    char        *lang_def;
+    QString     *ptr_name;
+    float         *ptr_size;
+};
 
 namespace pv
 {
@@ -37,11 +50,17 @@ namespace pv
 
         bool ShowDlg(QWidget *parent);
 
-    //IDlgCallback
+ 
     private:
+       //IDlgCallback
         void OnDlgResult(bool bYes);
 
- 
+        void bind_font_name_list(QComboBox *box, QString v);
+
+        void bind_font_size_list(QComboBox *box, float size);
+
+    private:
+        QStringList _font_name_list; 
     };
 
 }//

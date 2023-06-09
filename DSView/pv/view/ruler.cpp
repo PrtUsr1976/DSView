@@ -38,6 +38,8 @@
 #include <QPainter>
 #include <QStyleOption>
 #include "../appcontrol.h"
+#include "../config/appconfig.h"
+#include "../ui/fun.h"
  
  
 using namespace std;
@@ -193,6 +195,10 @@ void Ruler::paintEvent(QPaintEvent*)
     o.initFrom(this);
     QPainter p(this);
     style()->drawPrimitive(QStyle::PE_Widget, &o, &p, this);
+
+    QFont font = p.font();
+    font.setPointSizeF(9);
+    p.setFont(font);
 
     SigSession *session = AppControl::Instance()->GetSession();
 
