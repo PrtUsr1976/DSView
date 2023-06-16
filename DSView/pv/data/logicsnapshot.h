@@ -144,6 +144,10 @@ public:
 
     inline bool is_able_free(){
         return _able_free;
+    } 
+
+    inline uint64_t get_loop_offset(){
+        return _loop_offset;
     }
 
 private:

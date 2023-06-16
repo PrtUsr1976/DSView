@@ -223,9 +223,17 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
             to_save_probes++;
     }
 
-    _unit_count = logic_snapshot->get_sample_count() / 8 * to_save_probes;
+    _unit_count = logic_snapshot->get_ring_sample_count() / 8 * to_save_probes;
     num = logic_snapshot->get_block_num();
-    dsv_info("total bytes:%llu", _unit_count);
+
+    /*
+    dsv_info("total-bytes:%llu, total-sample:%llu, loop-offset:%llu, blocks:%d",
+            _unit_count,
+            logic_snapshot->get_ring_sample_count(),
+            logic_snapshot->get_loop_offset(),       
+            num
+        );
+    */
 
     for(auto s : _session->get_signals()) 
     {
@@ -266,7 +274,13 @@ void StoreSession::save_logic(pv::data::LogicSnapshot *logic_snapshot)
                     return;
                 }
                 _units_stored += size;
-                dsv_info("read bytes:%llu, size:%llu,block:%d", _units_stored, size, i);
+
+                //dsv_info("read-bytes:%llu, block-size:%llu, block-index:%d-%d", _units_stored, size, ch_index, i);
+
+                if (_units_stored > _unit_count){
+                    dsv_err("Read block data error!");
+                    assert(false);
+                }
 
                 if (need_malloc)
                     free(buf);
@@ -771,8 +785,13 @@ void StoreSession::export_proc(data::Snapshot *snapshot)
     output.module = (sr_output_module*) _outModule;
     output.sdi = _session->get_device()->inst();
     output.param = NULL;
-    if(_outModule->init)
-        _outModule->init(&output, params);
+
+    if(_outModule->init){
+       if(_outModule->init(&output, params) != SR_OK){
+        dsv_err("Failed to init export module.");
+        return;
+       }
+    }
 
     QFile file(_file_name);
     file.open(QIODevice::WriteOnly | QIODevice::Text);
@@ -838,7 +857,7 @@ void StoreSession::export_proc(data::Snapshot *snapshot)
     g_slist_free(meta.config);
 
     if (channel_type == SR_CHANNEL_LOGIC) {
-        _unit_count = logic_snapshot->get_sample_count();
+        _unit_count = logic_snapshot->get_ring_sample_count();
         int blk_num = logic_snapshot->get_block_num();
         bool sample;
         std::vector<uint8_t *> buf_vec;
