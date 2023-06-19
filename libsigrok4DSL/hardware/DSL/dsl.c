@@ -310,7 +310,7 @@ static int hw_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi)
     usb = sdi->conn;
   
     if (usb->usb_dev == NULL){
-        sr_err("%s", "hw_dev_open(), usb->usb_dev is null.");
+        sr_err("hw_dev_open(), usb->usb_dev is null.");
         return SR_ERR;
     }
 
@@ -321,15 +321,17 @@ static int hw_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi)
     }
 
     if (sdi->status == SR_ST_INITIALIZING) {
-        sr_info("%s", "The device instance is still boosting.");        
+        sr_info("The device instance is still boosting.");        
     }
     dev_handel = usb->usb_dev;
 
     sr_info("Open usb device instance, handle: %p", dev_handel);
 
-    if (libusb_open(dev_handel, &usb->devhdl) != 0){
+    ret = libusb_open(dev_handel, &usb->devhdl);
+    if (ret != LIBUSB_SUCCESS){
         sr_err("Failed to open device: %s, handle:%p",
                 libusb_error_name(ret), dev_handel);
+        ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
         return SR_ERR;
     }
     //sr_info("------------Open returns the libusb_device_handle: %p, struct:%p", usb->devhdl, usb);
@@ -348,6 +350,7 @@ static int hw_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi)
 
     if ((ret = command_ctl_rd(usb->devhdl, rd_cmd)) != SR_OK) {
         sr_err("Failed to get firmware version.");
+        ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
         return ret;
     }
 
@@ -362,6 +365,7 @@ static int hw_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi)
         sr_err("Expected firmware version %d.%d, "
                 "got %d.%d.", DSL_REQUIRED_VERSION_MAJOR, DSL_REQUIRED_VERSION_MINOR,
                 vi.major, vi.minor);
+        ds_set_last_error(SR_ERR_DEVICE_FIRMWARE_VERSION_LOW);
         sdi->status = SR_ST_INCOMPATIBLE;
     }
     else {
@@ -375,7 +379,7 @@ static int hw_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi)
 
     if ((sdi->status != SR_ST_ACTIVE) &&
         (sdi->status != SR_ST_INCOMPATIBLE)){
-        return SR_ERR;
+        assert(0);
     }
     
     return SR_OK;
@@ -1043,7 +1047,7 @@ SR_PRIV int dsl_fpga_arm(const struct sr_dev_inst *sdi)
 
     if (trigger == NULL)
     {
-        sr_err("%s", "Trigger have'nt inited.");
+        sr_err("Trigger have'nt inited.");
         return SR_ERR_CALL_STATUS;
     }
 
@@ -1300,6 +1304,7 @@ SR_PRIV int dsl_fpga_config(struct libusb_device_handle *hdl, const char *filena
     if ((fw = fopen(filename, "rb")) == NULL) {
         sr_err("Unable to open FPGA bit file %s for reading: %s",
                filename, strerror(errno));
+        ds_set_last_error(SR_ERR_FIRMWARE_NOT_EXIST);
         return SR_ERR;
     }
 	
@@ -1819,14 +1824,7 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
      * Just wait for renumerate -> detach -> attach
      */
     ret = SR_ERR;
-    if (devc->fw_updated > 0) {
-        sr_info("%s: Firmware upload have done.");
-        return SR_ERR;
-    }
-    else {
-        sr_info("%s: Firmware upload was not needed.", __func__);
-        ret = hw_dev_open(di, sdi);
-    }
+    ret = hw_dev_open(di, sdi);
 
     if (ret != SR_OK) {
         sr_err("%s: Unable to open device.", __func__);
@@ -1866,6 +1864,7 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
 
         if (ret != LIBUSB_SUCCESS){
             dsl_dev_close(sdi);
+            ds_set_last_error(SR_ERR_DEVICE_IS_EXCLUSIVE);
             return SR_ERR;
         } 
     }
@@ -1877,6 +1876,7 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
 
     if ((ret = command_ctl_rd(usb->devhdl, rd_cmd)) != SR_OK) {
         sr_err("Failed to get hardware infos.");
+        ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
         return SR_ERR;
     }
     *fpga_done = (hw_info & bmFPGA_DONE) != 0;
@@ -1885,6 +1885,7 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
         if (!(*fpga_done)) {
             char *fpga_bit;
             char *res_path = DS_RES_PATH;
+
             if (!(fpga_bit = malloc(strlen(res_path)+strlen(devc->profile->fpga_bit33) + 5))) {
                 sr_err("fpag_bit path malloc error!");
                 return SR_ERR_MALLOC;
@@ -1902,18 +1903,32 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
             default:
                 return SR_ERR;
             }
+
             ret = dsl_fpga_config(usb->devhdl, fpga_bit);
             g_free(fpga_bit);
+
             if (ret != SR_OK) {
                 sr_err("%s: Configure FPGA failed!", __func__);
+                ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
                 return SR_ERR;
             }
-        } else {
+        }
+        else {
             ret = dsl_wr_reg(sdi, CTR0_ADDR, bmNONE); // dessert clear
             /* Check HDL version */
             ret = dsl_hdl_version(sdi, &hw_info);
-            if ((ret != SR_OK) || (hw_info != DSL_HDL_VERSION)) {
-               sr_err("%s: HDL verison incompatible!", __func__);
+
+            if ((ret != SR_OK)) {
+               sr_err("%s: Failed to get FPGA bin version!", __func__);
+               ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
+               sdi->status = SR_ST_INACTIVE;
+               return SR_ERR;
+            }
+
+            if (hw_info != DSL_HDL_VERSION) {
+               sr_err("%s: HDL verison incompatible! device:%02X, target:%02X", __func__, 
+                            hw_info, DSL_HDL_VERSION);
+               ds_set_last_error(SR_ERR_DEVICE_FIRMWARE_VERSION_LOW);
                sdi->status = SR_ST_INCOMPATIBLE;
                return SR_ERR;
             }
@@ -1925,12 +1940,14 @@ SR_PRIV int dsl_dev_open(struct sr_dev_driver *di, struct sr_dev_inst *sdi, gboo
     ret = dsl_wr_reg(sdi, CTR0_ADDR, bmNONE); // dessert clear
     if (dsl_rd_nvm(sdi, (unsigned char *)encryption, SECU_EEP_ADDR, SECU_STEPS*2) != SR_OK) {
         sr_err("Read EEPROM content failed!");
+        ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
         return SR_ERR;
     }
-    ret = dsl_secuCheck(sdi, encryption, SECU_STEPS);
-    if (ret != SR_OK)
-        sr_err("Security check failed!");
 
+    ret = dsl_secuCheck(sdi, encryption, SECU_STEPS);
+    if (ret != SR_OK){
+        sr_err("Security check failed!");
+    }
 
     return SR_OK;
 }
@@ -1939,9 +1956,17 @@ SR_PRIV int dsl_dev_close(struct sr_dev_inst *sdi)
 {
     struct sr_usb_dev_inst *usb;
 
+    assert(sdi);
+
     usb = sdi->conn;
+
+    if (usb == NULL){
+        sdi->status = SR_ST_INACTIVE;
+        return SR_OK;
+    }
+ 
     if (usb->devhdl == NULL){
-        sr_detail("%s", "dsl_dev_close(),libusb_device_handle is null.");
+        sr_detail("dsl_dev_close(),libusb_device_handle is null.");
         return SR_ERR;
     }
 

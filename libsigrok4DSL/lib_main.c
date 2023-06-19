@@ -69,6 +69,7 @@ struct sr_lib_context
 	int is_stop_by_detached;
 	int transaction_id;
 	int transaction_command;
+	int last_error;
 };
 
 static void hotplug_event_listen_callback(struct libusb_context *ctx, struct libusb_device *dev, int event);
@@ -104,6 +105,7 @@ static struct sr_lib_context lib_ctx = {
 	.is_stop_by_detached = 0,
 	.transaction_id = 0,
 	.transaction_command = DEV_TRANS_NONE,
+	.last_error = SR_OK,
 };
 
 /**
@@ -165,7 +167,7 @@ SR_API int ds_lib_init()
 #endif
 
 	// Scan the all hardware device.
-	sr_info("%s", "Scan all connected hardware device.");
+	sr_info("Scan all connected hardware device.");
 	process_attach_event(0);
 
 	sr_listen_hotplug(lib_ctx.sr_ctx, hotplug_event_listen_callback);
@@ -230,7 +232,7 @@ SR_API int ds_lib_exit()
 
 	if (sr_exit(lib_ctx.sr_ctx) != SR_OK)
 	{
-		sr_err("%s", "call sr_exit error");
+		sr_err("call sr_exit error");
 	}
 	lib_ctx.sr_ctx = NULL;
 
@@ -347,6 +349,8 @@ SR_API int ds_active_device(ds_device_handle handle)
 	int ret;
 	struct sr_dev_inst *old_dev;
 
+	lib_ctx.last_error = SR_OK;
+
 	if (handle == NULL_HANDLE)
 	{
 		return SR_ERR_ARG;
@@ -355,11 +359,11 @@ SR_API int ds_active_device(ds_device_handle handle)
 	ret = SR_OK;
 	old_dev = NULL;
 
-	sr_info("%s", "Start activating device.");
+	sr_info("Start activating device.");
 
 	if (ds_is_collecting())
 	{
-		sr_err("%s", "Error!The current device is collecting, can not switch it.");
+		sr_err("Error!the current device is collecting,can not switch to it.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -369,14 +373,17 @@ SR_API int ds_active_device(ds_device_handle handle)
 	{
 		if (lib_ctx.is_delay_destory_actived_device)
 		{
-			sr_info("The current device is delayed for destruction, handle:%p", lib_ctx.actived_device_instance->handle);
+			sr_info("The current device is delayed for destruction, name:\"%s\", handle:%p",
+				lib_ctx.actived_device_instance->name,
+				lib_ctx.actived_device_instance->handle);
 			destroy_device_instance(lib_ctx.actived_device_instance);
 			lib_ctx.actived_device_instance = NULL;
 			lib_ctx.is_delay_destory_actived_device = 0;
 		}
 		else
 		{
-			sr_info("Close the previous device \"%s\"", lib_ctx.actived_device_instance->name);
+			sr_info("Close the previous device, name:\"%s\"", 
+					lib_ctx.actived_device_instance->name);
 			close_device_instance(lib_ctx.actived_device_instance);
 			old_dev = lib_ctx.actived_device_instance;
 		}
@@ -391,13 +398,13 @@ SR_API int ds_active_device(ds_device_handle handle)
 			bFind = 1;
 
 			if (dev->dev_type == DEV_TYPE_USB && DS_RES_PATH[0] == '\0'){
-				sr_err("%s", "Please call ds_set_firmware_resource_dir() to set the firmware resource path.");
+				sr_err("Please call ds_set_firmware_resource_dir() to set the firmware resource path.");
 			}
 
 			if (dev->dev_type == DEV_TYPE_FILELOG)
-				sr_info("virtual device name: \"%s\".", dev->name);
+				sr_info("Activating virtual device name: \"%s\".", dev->name);
 			else
-				sr_info("device name: \"%s\".", dev->name);
+				sr_info("Activating device name: \"%s\".", dev->name);
 
 			ret = open_device_instance(dev);
 
@@ -408,17 +415,25 @@ SR_API int ds_active_device(ds_device_handle handle)
 			}
 			else
 			{  
-				if (old_dev != NULL && old_dev != dev){
-					sr_err("%s", "Open device error! the current device switch failed.");
-					lib_ctx.actived_device_instance = old_dev;
-					ret = open_device_instance(old_dev);
+				// Failed to switch new device.
+				if(lib_ctx.device_list != NULL && old_dev == NULL){
+					old_dev = lib_ctx.device_list->data;					
 				}
-				else if(lib_ctx.device_list != NULL){
-					old_dev = lib_ctx.device_list->data;
-					sr_err("%s", "Open device error! the current device switch to demo.");
+
+				if (old_dev != NULL){
+					if (old_dev->dev_type == DEV_TYPE_USB){
+						sr_err("Open device error! Will switch to \"%s\", handle:%p.",
+							old_dev->name,
+							old_dev->handle);
+					}
+					else{
+						sr_err("Open device error! Will switch to \"%s\".",
+							old_dev->name);
+					}
+				
 					lib_ctx.actived_device_instance = old_dev;
 					ret = open_device_instance(old_dev);
-				}				
+				}	
 			}
 			break;
 		}
@@ -426,11 +441,11 @@ SR_API int ds_active_device(ds_device_handle handle)
 
 	pthread_mutex_unlock(&lib_ctx.mutext);
 
-	sr_info("%s", "Activating device end.");
+	sr_info("Activating device end.");
 
 	if (!bFind)
 	{
-		sr_err("ds_active_device() error, can't find the device.");
+		sr_err("Active device error, can't find the device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -473,7 +488,7 @@ SR_API int ds_active_device_by_index(int index)
 
 	if (handle == NULL)
 	{
-		sr_err("%s", "ds_active_device_by_index(), index is error!");
+		sr_err("ds_active_device_by_index(), index is error!");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -531,7 +546,7 @@ SR_API int ds_device_from_file(const char *file_path)
 	int ret;
 
 	if (file_path == NULL || *file_path == '\0'){
-		sr_err("%s", "Error!File name is empty.");
+		sr_err("Error!File name is empty.");
 		return SR_ERR_ARG;
 	}
 
@@ -562,11 +577,11 @@ SR_API const GSList *ds_get_actived_device_mode_list()
 
 	if (dev == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 	}
 	if (dev->driver == NULL || dev->driver->dev_mode_list == NULL)
 	{
-		sr_err("%s", "Module not implemented.");
+		sr_err("Module not implemented.");
 		return NULL;
 	}
 
@@ -588,7 +603,7 @@ SR_API int ds_remove_device(ds_device_handle handle)
 
 	if (lib_ctx.actived_device_instance != NULL && lib_ctx.actived_device_instance->handle == handle && ds_is_collecting())
 	{
-		sr_err("%s", "Device is collecting, can't remove it.");
+		sr_err("Device is collecting, can't remove it.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -706,16 +721,18 @@ SR_API int ds_start_collect()
 	struct sr_dev_inst *di;
 	di = lib_ctx.actived_device_instance;
 
-	sr_info("%s", "Start collect.");
+	lib_ctx.last_error = SR_OK;
+
+	sr_info("Start collect.");
 
 	if (ds_is_collecting())
 	{
-		sr_err("%s", "Error,it's collecting!");
+		sr_err("Error,it's collecting!");
 		return SR_ERR_CALL_STATUS;
 	}
 	if (di == NULL)
 	{
-		sr_err("%s", "Please set a current device first.");
+		sr_err("Please set a current device first.");
 		return SR_ERR_CALL_STATUS;
 	}
 	if (di->status == SR_ST_INITIALIZING)
@@ -725,12 +742,12 @@ SR_API int ds_start_collect()
 	}
 	if (ds_channel_is_enabled() == 0)
 	{
-		sr_err("%s", "There have no useable channel, unable to collect.");
+		sr_err("There have no useable channel, unable to collect.");
 		return SR_ERR_CALL_STATUS;
 	}
 	if (lib_ctx.data_forward_callback == NULL)
 	{
-		sr_err("%s", "Error! Data forwarding callback is not set, see \"ds_set_datafeed_callback()\".");
+		sr_err("Error! Data forwarding callback is not set, see \"ds_set_datafeed_callback()\".");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -742,7 +759,7 @@ SR_API int ds_start_collect()
 		ret = open_device_instance(di); // open device
 		if (ret != SR_OK)
 		{
-			sr_err("%s", "Open device error!");
+			sr_err("Open device error!");
 			return ret;
 		}
 	}
@@ -764,11 +781,11 @@ static void collect_run_proc()
 
 	send_event(DS_EV_COLLECT_TASK_START);
 
-	sr_info("%s", "Collect thread start.");
+	sr_info("Collect thread start.");
 
 	if (di == NULL || di->driver == NULL || di->driver->dev_acquisition_start == NULL)
 	{
-		sr_err("%s", "The device cannot be used.");
+		sr_err("The device cannot be used.");
 		bError = 1;
 		goto END;
 	}
@@ -791,13 +808,13 @@ static void collect_run_proc()
 
 	if (ret != SR_OK)
 	{
-		sr_err("%s", "Run session error!");
+		sr_err("Run session error!");
 		bError = 1;
 		goto END;
 	}
 
 END:
-	sr_info("%s", "Collect thread end.");
+	sr_info("Collect thread end.");
 	lib_ctx.collect_thread = NULL;
 
 	if (bError)
@@ -815,11 +832,11 @@ END:
  */
 SR_API int ds_stop_collect()
 { 
-	sr_info("%s", "Stop collect.");
+	sr_info("Stop collect.");
 
 	if (!ds_is_collecting())
 	{
-		sr_err("%s", "It's not collecting now.");
+		sr_err("It's not collecting now.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -851,11 +868,22 @@ SR_API int ds_release_actived_device()
 	if (lib_ctx.actived_device_instance == NULL){
 		return SR_ERR_CALL_STATUS;
 	}
+
 	if (ds_is_collecting()){
 		ds_stop_collect();
 	}
 
-	sr_info("%s", "Release current actived device.");
+	if (lib_ctx.actived_device_instance->dev_type == DEV_TYPE_USB)
+	{
+		sr_info("Release current actived device. name:\"%s\", handle:%p", 
+			lib_ctx.actived_device_instance->name,
+			lib_ctx.actived_device_instance->handle);
+	}
+	else
+	{
+		sr_info("Release current actived device. name:\"%s\"", 
+			lib_ctx.actived_device_instance->name);
+	}	
 
 	close_device_instance(lib_ctx.actived_device_instance);
 
@@ -905,7 +933,7 @@ SR_API int ds_get_actived_device_config(const struct sr_channel *ch,
 {
 	if (lib_ctx.actived_device_instance == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -923,7 +951,7 @@ SR_API int ds_set_actived_device_config(const struct sr_channel *ch,
 {
 	if (lib_ctx.actived_device_instance == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -940,7 +968,7 @@ SR_API int ds_get_actived_device_config_list(const struct sr_channel_group *cg,
 {
 	if (lib_ctx.actived_device_instance == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -955,7 +983,7 @@ SR_API const struct sr_config_info *ds_get_actived_device_config_info(int key)
 {
 	if (lib_ctx.actived_device_instance == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -966,7 +994,7 @@ SR_API int ds_get_actived_device_status(struct sr_status *status, gboolean prg)
 {
 	if (lib_ctx.actived_device_instance == NULL)
 	{
-		sr_err("%s", "Have no actived device.");
+		sr_err("Have no actived device.");
 		return SR_ERR_CALL_STATUS;
 	}
 
@@ -1081,7 +1109,7 @@ SR_PRIV int sr_usb_device_is_exists(libusb_device *usb_dev)
 
 	if (usb_dev == NULL)
 	{
-		sr_err("%s", "sr_usb_device_is_exists(), @usb_dev is null.");
+		sr_err("sr_usb_device_is_exists(), @usb_dev is null.");
 		return 0;
 	}
 
@@ -1162,7 +1190,7 @@ static int update_device_handle(struct libusb_device *old_dev, struct libusb_dev
 			// Release the old device and the resource.
 			if (dev == lib_ctx.actived_device_instance)
 			{
-				sr_info("%s", "To release the old device's resource.");
+				sr_info("To release the old device's resource.");
 				close_device_instance(dev);
 			}
 
@@ -1208,7 +1236,7 @@ static void hotplug_event_listen_callback(struct libusb_context *ctx, struct lib
 	}	
 
 	if (dev == NULL){
-		sr_err("%s", "hotplug_event_listen_callback(), no devices to process");
+		sr_err("hotplug_event_listen_callback(), the device handle is null.");
 		return;
 	}
 
@@ -1226,14 +1254,14 @@ static void hotplug_event_listen_callback(struct libusb_context *ctx, struct lib
 
 			if (lib_ctx.detach_device_handle == NULL)
 			{
-				sr_err("%s", "The detached device handle is null, but the status is waitting for reconnect.");
+				sr_err("The detached device handle is null, but the status is waitting for reconnect.");
 			}
 			else
 			{
 				if (update_device_handle(lib_ctx.detach_device_handle, dev) == SR_OK)
 				{
 					bDone = 1;
-					sr_info("%s", "----------One device loose contact, but it reconnect success.");
+					sr_info("----------One device loose contact, but it reconnect success.");
 				}
 				else
 				{
@@ -1263,7 +1291,7 @@ static void hotplug_event_listen_callback(struct libusb_context *ctx, struct lib
 			&& lib_ctx.actived_device_instance->handle == (ds_device_handle)dev 
 			&& ds_is_collecting())
 		{
-			sr_info("%s", "The collecting device is detached, will stop the collect thread.");
+			sr_info("The collecting device is detached, will stop the collect thread.");
 			lib_ctx.is_stop_by_detached = 1;
 			ds_release_actived_device();
 		}
@@ -1277,7 +1305,7 @@ static void hotplug_event_listen_callback(struct libusb_context *ctx, struct lib
 	}
 	else
 	{
-		sr_err("%s", "Unknown usb device event");
+		sr_err("Unknown usb device event");
 	}
 }
 
@@ -1290,7 +1318,7 @@ static void process_attach_event(int isEvent)
 	int num = 0;
 
 	if (isEvent){
-		sr_info("%s", "Process device attach event.");
+		sr_info("Process device attach event.");
 	}
 
 	drivers = sr_driver_list();
@@ -1304,8 +1332,6 @@ static void process_attach_event(int isEvent)
 			dev_list = dr->scan(NULL);
 			if (dev_list != NULL)
 			{
-				sr_info("Get new device list by driver \"%s\"", dr->name);
-
 				pthread_mutex_lock(&lib_ctx.mutext);
 
 				for (l = dev_list; l; l = l->next)
@@ -1336,19 +1362,21 @@ static void process_detach_event()
 	struct sr_dev_driver *driver_ins;
 	libusb_device *ev_dev;
 	int ev;
+	int bFind;
 
-	sr_info("%s", "Process device detach event.");
+	sr_info("Process device detach event.");
 
 	ev = DS_EV_INACTIVE_DEVICE_DETACH;
 	ev_dev = lib_ctx.detach_device_handle;
 
 	if (ev_dev == NULL)
 	{
-		sr_err("%s", "The detached device handle is null.");
+		sr_err("The detached device handle is null.");
 		return;
 	}
 	lib_ctx.detach_device_handle = NULL;
 
+	bFind = 0;
 	pthread_mutex_lock(&lib_ctx.mutext);
 
 	for (l = lib_ctx.device_list; l; l = l->next)
@@ -1371,18 +1399,21 @@ static void process_detach_event()
 				destroy_device_instance(dev);
 			}
 
+			bFind = 1;
 			break;
 		}
 	}
 	pthread_mutex_unlock(&lib_ctx.mutext);
 
 	// Tell user a new device detached, and the list is updated.
-	post_event_async(ev);
+	if (bFind){
+		post_event_async(ev);
+	}	
 }
 
 static void usb_hotplug_process_proc()
 {
-	sr_info("%s", "Hotplug thread start!");
+	sr_info("Hotplug thread start!");
 
 	int cur_trans_id = 0;
 
@@ -1421,7 +1452,7 @@ static void usb_hotplug_process_proc()
 
 			if (lib_ctx.transaction_command == DEV_TRANS_OPEN){
 				if (lib_ctx.actived_device_instance != NULL){
-					sr_info("%s", "To reopen the current device.");
+					sr_info("To reopen the current device.");
 					open_device_instance(lib_ctx.actived_device_instance);
 				}
 			}
@@ -1439,7 +1470,7 @@ static void usb_hotplug_process_proc()
 		_sleep(100);
 	}
 
-	sr_info("%s", "Hotplug thread end!");
+	sr_info("Hotplug thread end!");
 }
 
 static void make_demo_device_to_list()
@@ -1477,7 +1508,7 @@ static void destroy_device_instance(struct sr_dev_inst *dev)
 {
 	if (dev == NULL || dev->driver == NULL)
 	{
-		sr_err("%s", "destroy_device_instance() argument error.");
+		sr_err("destroy_device_instance() argument error.");
 		return;
 	}
 	struct sr_dev_driver *driver_ins;
@@ -1493,7 +1524,7 @@ static void close_device_instance(struct sr_dev_inst *dev)
 {
 	if (dev == NULL || dev->driver == NULL)
 	{
-		sr_err("%s", "close_device_instance() argument error.");
+		sr_err("close_device_instance() argument error.");
 		return;
 	}
 	struct sr_dev_driver *driver_ins;
@@ -1507,7 +1538,7 @@ static int open_device_instance(struct sr_dev_inst *dev)
 {
 	if (dev == NULL || dev->driver == NULL)
 	{
-		sr_err("%s", "open_device_instance() argument error.");
+		sr_err("open_device_instance() argument error.");
 		return SR_ERR_ARG;
 	}
 	struct sr_dev_driver *driver_ins;
@@ -1515,6 +1546,7 @@ static int open_device_instance(struct sr_dev_inst *dev)
 
 	if (driver_ins->dev_open)
 	{
+		sr_info("To open device, name:\"%s\"", dev->name);
 		return driver_ins->dev_open(dev);
 	}
 
@@ -1560,8 +1592,6 @@ static struct libusb_device* get_new_attached_usb_device()
 	struct libusb_device* dev;
 	struct sr_dev_inst *dev_ins;
 
-	sr_info("To find new attached device.");
-
 	dev = NULL;
 	num = 0;
 	ds_scan_all_device_list(lib_ctx.sr_ctx->libusb_ctx, &array, MAX_DEVCIE_LIST_LENGTH, &num);
@@ -1587,8 +1617,8 @@ static struct libusb_device* get_new_attached_usb_device()
 
 	pthread_mutex_unlock(&lib_ctx.mutext);
 
-	if (dev != NULL){
-		sr_info("Found new attached usb device:%p", dev);
+	if (dev == NULL){
+		sr_info("Not found attached device.");
 	}
 
 	return dev;
@@ -1603,8 +1633,6 @@ static struct libusb_device* get_new_detached_usb_device()
 	int bFind;
 	struct libusb_device* dev;
 	struct sr_dev_inst *dev_ins;
-
-	sr_info("To find new detached device.");
 
 	dev = NULL;
 	num = 0;
@@ -1636,8 +1664,8 @@ static struct libusb_device* get_new_detached_usb_device()
 
 	pthread_mutex_unlock(&lib_ctx.mutext);
 
-	if (dev != NULL){
-		sr_info("Found new detached usb device:%p", dev);
+	if (dev == NULL){
+		sr_info("Not found detached device.");
 	}
 
 	return dev;
@@ -1650,3 +1678,13 @@ SR_PRIV int post_message_callback(int msg)
 }
 
 /**-------------------private function end---------------*/
+
+SR_PRIV void ds_set_last_error(int error)
+{
+	lib_ctx.last_error = error;
+}
+
+SR_API int ds_get_last_error()
+{
+	return lib_ctx.last_error;
+}

@@ -276,7 +276,7 @@ static GSList *scan(GSList *options)
 	struct libusb_device_descriptor des;
 	libusb_device **devlist;
     libusb_device *device_handle = NULL;
-    int devcnt, ret, i, j;
+    int ret, i, j;
 	const char *conn;
     enum libusb_speed usb_speed;
     struct sr_usb_dev_inst *usb_dev_info;
@@ -291,9 +291,9 @@ static GSList *scan(GSList *options)
     is_speed_not_match = 0;
  
     if (options != NULL)
-        sr_info("%s", "Scan DSLogic device with options.");
+        sr_info("Scan DSLogic device with options.");
     else 
-        sr_info("%s", "Scan DSLogic device.");
+        sr_info("Scan DSLogic device...");
 
 	conn = NULL;
 	for (l = options; l; l = l->next) {
@@ -306,7 +306,7 @@ static GSList *scan(GSList *options)
 	}
 
 	if (conn){
-        sr_info("%s", "Find usb device with connect config.");
+        sr_info("Find usb device with connect config.");
         conn_devices = sr_usb_find(drvc->sr_ctx->libusb_ctx, conn);
     }
 	else
@@ -402,47 +402,50 @@ static GSList *scan(GSList *options)
         
         bus = libusb_get_bus_number(device_handle);
         address = libusb_get_device_address(device_handle);
-        sr_info("Found a new device,handle:%p,bus:%d,address:%d", device_handle, bus, address);
-
-        devc = DSLogic_dev_new(prof);
-        if (!devc)
-            return NULL;
-        
-        sdi = sr_dev_inst_new(channel_modes[devc->ch_mode].mode, SR_ST_INITIALIZING,
-			                prof->vendor, prof->model, prof->model_version);
-        if (!sdi) {
-            g_free(devc);
-			return NULL;
-        }
-        sdi->priv = devc;
-		sdi->driver = di;
-        sdi->dev_type = DEV_TYPE_USB;
-        sdi->handle = (ds_device_handle)device_handle;
+        sr_info("Found a new device,handle:%p", device_handle);
  
-        /* Fill in probelist according to this device's profile. */
-        if (dsl_setup_probes(sdi, channel_modes[devc->ch_mode].num) != SR_OK){
-            sr_err("%s", "dsl_setup_probes() error");
-            dev_destroy(sdi);
-            return NULL;
-        }
-        devices = g_slist_append(devices, sdi);
-        num++;
-
         if (dsl_check_conf_profile(device_handle)) {
 			/* Already has the firmware, so fix the new address. */
             sr_info("Found a DSLogic device,name:\"%s\",handle:%p", prof->model,device_handle);
+
+            devc = DSLogic_dev_new(prof);
+            if (devc == NULL){
+                break;
+            }
+            
+            sdi = sr_dev_inst_new(channel_modes[devc->ch_mode].mode, SR_ST_INITIALIZING,
+                                prof->vendor, prof->model, prof->model_version);
+            if (sdi == NULL) {
+                free(devc);
+                break;
+            }
+
+            sdi->priv = devc;
+            sdi->driver = di;
+            sdi->dev_type = DEV_TYPE_USB;
+            sdi->handle = (ds_device_handle)device_handle;
+    
+            /* Fill in probelist according to this device's profile. */
+            if (dsl_setup_probes(sdi, channel_modes[devc->ch_mode].num) != SR_OK){
+                sr_err("dsl_setup_probes() error");
+                dev_destroy(sdi);
+                break;
+            }
            
             usb_dev_info = sr_usb_dev_inst_new(bus, address);
             usb_dev_info->usb_dev = device_handle;
             sdi->conn = usb_dev_info;
-            sdi->status = SR_ST_INACTIVE;          
+            sdi->status = SR_ST_INACTIVE; 
+
+            devices = g_slist_append(devices, sdi);
+            num++;   
 		}
         else {
             char *firmware;
             char *res_path = DS_RES_PATH;
             if (!(firmware = malloc(strlen(res_path)+strlen(prof->firmware) + 5))) {
                 sr_err("Firmware path malloc error!");
-                return NULL;
+                break;
             }
             strcpy(firmware, res_path);
             strcat(firmware, "/");
@@ -450,18 +453,13 @@ static GSList *scan(GSList *options)
 
             sr_info("Install firmware bin file, device:\"%s\", file:\"%s\"", prof->model, firmware);
 
-            if (ezusb_upload_firmware(device_handle, USB_CONFIGURATION,
-                firmware) == SR_OK)
-				/* Store when this device's FW was updated. */
-				devc->fw_updated = g_get_monotonic_time();
-			else
-                sr_err("Firmware upload failed for "
-				       "device %d.", devcnt);
-            g_free(firmware);
-            
-            usb_dev_info = sr_usb_dev_inst_new(bus, 0xff);
-            usb_dev_info->usb_dev = device_handle;
-            sdi->conn = usb_dev_info;
+            if (ezusb_upload_firmware(device_handle, USB_CONFIGURATION, firmware) != SR_OK){
+                sr_err("Firmware upload failed for device %s.", prof->model);
+            }
+
+            free(firmware);
+
+            sr_info("Waitting for device reconnect, name:\"%s\"", prof->model);
 		}
 	}
 
@@ -471,7 +469,7 @@ static GSList *scan(GSList *options)
         g_slist_free_full(conn_devices, (GDestroyNotify)sr_usb_dev_inst_free);
     }
 
-    sr_info("Fond new DSLogic device count: %d", num);
+    sr_info("Found new DSLogic device count: %d", num);
 
     if (is_speed_not_match){
         post_message_callback(DS_EV_DEVICE_SPEED_NOT_MATCH);
@@ -1277,6 +1275,12 @@ static int dev_open(struct sr_dev_inst *sdi)
             ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*(2.5/3.3)*255));
         else
             ret = dsl_wr_reg(sdi, VTH_ADDR, (uint8_t)(devc->vth/5.0*255));
+        
+        if (ret != SR_OK){
+            ds_set_last_error(SR_ERR_DEVICE_USB_IO_ERROR);
+            return ret;
+        }
+
         // set threshold
         if (devc->profile->dev_caps.feature_caps & CAPS_FEATURE_ADF4360) {
             dsl_config_adc(sdi, adc_clk_init_500m);
@@ -1415,8 +1419,10 @@ static int dev_acquisition_start(struct sr_dev_inst *sdi, void *cb_data)
     int ret;
     struct ctl_wr_cmd wr_cmd;
 
-    if (sdi->status != SR_ST_ACTIVE)
-        return SR_ERR_DEV_CLOSED;
+    if (sdi->status != SR_ST_ACTIVE){
+        ds_set_last_error(SR_ERR_DEVICE_CLOSED);
+        return SR_ERR_DEVICE_CLOSED;
+    }
 
     drvc = di->priv;
     devc = sdi->priv;
