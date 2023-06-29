@@ -45,6 +45,8 @@ public:
 
 	Row(const Row &o);
 
+	Row& operator=(const Row &o);
+
 public: 
 
 	inline const srd_decoder* decoder() const{

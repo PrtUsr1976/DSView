@@ -118,5 +118,5 @@ void srtest_check_samplerate(struct sr_context *sr_ctx, const char *drivername,
 	srtest_set_samplerate(driver, samplerate);
 	s = srtest_get_samplerate(driver);
 	fail_unless(s == samplerate, "%s: Incorrect samplerate: %llu.",
-		    drivername, s);
+		    drivername, (u64_t)s);
 }
