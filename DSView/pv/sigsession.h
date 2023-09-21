@@ -110,6 +110,7 @@ public:
 public:
     uint64_t       _cur_snap_samplerate;
     uint64_t       _cur_samplelimits;
+    uint64_t       _trig_pos;
 
 private:
     data::LogicSnapshot   logic;
@@ -197,7 +198,7 @@ public:
     }
 
     inline uint64_t get_trigger_pos(){
-        return _trigger_pos;
+        return _view_data->_trig_pos;
     }
 
     bool is_first_store_confirm();
@@ -428,6 +429,16 @@ public:
         _decoder_pannel = pannel;
     }
 
+    void update_dso_data_scale();
+
+    inline sr_status get_dso_status(){
+        return _dso_status;
+    }
+
+    inline bool dso_status_is_valid(){
+        return _dso_status_valid;
+    }
+
 private:
     void set_cur_samplelimits(uint64_t samplelimits);
     void set_cur_snap_samplerate(uint64_t samplerate);
@@ -555,7 +566,6 @@ private:
     QDateTime   _session_time;
     QDateTime   _trig_time;
     bool        _is_triged;
-    uint64_t    _trigger_pos;
     bool        _trigger_flag;
     uint8_t     _trigger_ch;
     bool        _hw_replied;
@@ -594,6 +604,8 @@ private:
     SessionData       *_capture_data;
     std::vector<SessionData*> _data_list;
     IDecoderPannel  *_decoder_pannel;
+    sr_status       _dso_status;
+    bool            _dso_status_valid;
    
 private:
 	// TODO: This should not be necessary. Multiple concurrent

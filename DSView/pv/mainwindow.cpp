@@ -106,6 +106,10 @@
 namespace pv
 {
 
+    namespace{
+        QString tmp_file;
+    }
+
     MainWindow::MainWindow(toolbars::TitleBar *title_bar, QWidget *parent)
         : QMainWindow(parent)
     {
@@ -309,6 +313,8 @@ namespace pv
 
         _logo_bar->set_mainform_callback(this);
 
+        bool bLoadFile = false;
+
         // Try load from file.
         QString ldFileName(AppControl::Instance()->_open_file_name.c_str());
         if (ldFileName != "")
@@ -318,7 +324,13 @@ namespace pv
             if (QFile::exists(ldFileName))
             {              
                 dsv_info("Auto load file:%s", file_name.c_str());
-                on_load_file(ldFileName);
+                tmp_file = ldFileName;
+                bLoadFile = true;
+    
+                QTimer::singleShot(300, this, [this](){
+                    on_load_file(tmp_file);
+                    tmp_file = "";
+                });
             }
             else
             {
@@ -326,8 +338,8 @@ namespace pv
                 MsgBox::Show(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_OPEN_FILE_ERROR), "Open file error!"), ldFileName, NULL);
             }
         }
-        else
-        {
+
+        if (!bLoadFile){
             _session->set_default_device();
         }
     }
@@ -1868,7 +1880,9 @@ namespace pv
                 }
 
                 _view->update_all_trace_postion();                
-                _session->start_capture(true);
+                QTimer::singleShot(100, this, [this](){
+                    _session->start_capture(true);
+                });
             }
             else if (_device_agent->is_demo())
             {
@@ -2090,7 +2104,10 @@ namespace pv
 
         case DSV_MSG_FONT_OPTIONS_CHANGED:
             AppControl::Instance()->update_font_forms(); 
-            break;          
+            break;
+        case DSV_MSG_DATA_POOL_CHANGED:
+            _view->check_measure();
+            break;                      
         }
     }
 

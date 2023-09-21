@@ -63,6 +63,7 @@ namespace pv
     {
         _cur_snap_samplerate = 0;
         _cur_samplelimits = 0;
+        _trig_pos = 0;
     }
 
     void SessionData::clear()
@@ -70,6 +71,7 @@ namespace pv
         logic.clear();
         analog.clear();
         dso.clear();
+        _trig_pos = 0;
     }
 
     // TODO: This should not be necessary
@@ -100,6 +102,7 @@ namespace pv
         _is_action = false;
         _decoder_pannel = NULL;
         _is_triged = false;
+        _dso_status_valid = false;
 
         _data_list.push_back(new SessionData());
         _data_list.push_back(new SessionData());
@@ -397,7 +400,9 @@ namespace pv
         _capture_data->get_analog()->set_samplerate(samplerate);
         _capture_data->get_dso()->set_samplerate(samplerate);
 
-        if (_device_agent.get_work_mode() == DSO)
+        int mode = _device_agent.get_work_mode();
+
+        if (mode == DSO)
         { 
             for(auto s : _signals){
                 if (s->get_type() == SR_CHANNEL_DSO){
@@ -527,6 +532,7 @@ namespace pv
         _is_stream_mode = false;
         _capture_times = 0;
         _dso_packet_count = 0;
+        _dso_status_valid = false;
 
         _capture_data = _view_data;
         set_cur_snap_samplerate(_device_agent.get_sample_rate());
@@ -1082,7 +1088,6 @@ namespace pv
     void SigSession::feed_in_header(const sr_dev_inst *sdi)
     {
         (void)sdi;
-        _trigger_pos = 0;
         _callback->receive_header();
     }
 
@@ -1107,19 +1112,25 @@ namespace pv
     void SigSession::feed_in_trigger(const ds_trigger_pos &trigger_pos)
     {
         _hw_replied = true;
+
         if (_device_agent.get_work_mode() != DSO)
         {
             _trigger_flag = (trigger_pos.status & 0x01);
             if (_trigger_flag)
             {
-                _trigger_pos = trigger_pos.real_pos;
-                _callback->receive_trigger(_trigger_pos);
+                _capture_data->_trig_pos = trigger_pos.real_pos;
+
+                // Update trig position for current view.
+                if (_capture_data == _view_data){
+                    _callback->receive_trigger(_capture_data->_trig_pos);
+                }                
             }
         }
         else
         {
             int probe_count = 0;
             int probe_en_count = 0;
+
             for (const GSList *l = _device_agent.get_channels(); l; l = l->next)
             {
                 const sr_channel *const probe = (const sr_channel *)l->data;
@@ -1130,8 +1141,9 @@ namespace pv
                         probe_en_count++;
                 }
             }
-            _trigger_pos = trigger_pos.real_pos * probe_count / probe_en_count;
-            _callback->receive_trigger(_trigger_pos);
+
+            _capture_data->_trig_pos = trigger_pos.real_pos * probe_count / probe_en_count;
+            _callback->receive_trigger(_capture_data->_trig_pos);
         }
     }
 
@@ -1190,6 +1202,15 @@ namespace pv
         {
             dsv_err("Unexpected dso packet");
             return; // This dso packet was not expected.
+        }
+
+        if (_is_instant == false){
+            sr_status status;
+
+            if (_device_agent.get_device_status(status, false)){
+                _dso_status_valid = true;
+                _dso_status = status;
+            }
         }
 
         _dso_packet_count++;
@@ -1393,13 +1414,22 @@ namespace pv
                     _callback->trigger_message(DSV_MSG_REV_END_PACKET);
                 }
                 else{
+                    if (mode == DSO && _is_instant){             
+                        sr_status status;
+
+                        if (_device_agent.get_device_status(status, false)){
+                            _dso_status_valid = true;
+                            _dso_status = status;
+                        }
+                    }
+
                     _callback->frame_ended();
                 }                     
-            }           
+            }
 
             break;
         }
-        }
+     }
     }
 
     void SigSession::data_feed_callback(const struct sr_dev_inst *sdi,
@@ -2189,6 +2219,10 @@ namespace pv
                         _view_data = _capture_data; 
                         attach_data_to_signal(_view_data); 
                         set_session_time(_trig_time);
+
+                        _callback->receive_trigger(_view_data->_trig_pos); //Update trig position.
+
+                        _callback->trigger_message(DSV_MSG_DATA_POOL_CHANGED);
                     }
 
                     for (auto de : _decode_traces)
@@ -2438,6 +2472,21 @@ namespace pv
             _trig_time = QDateTime::currentDateTime();
             _is_triged = true;
             _trig_check_timer.Stop();
+        }
+    }
+
+    void SigSession::update_dso_data_scale()
+    {
+        int mode = _device_agent.get_work_mode();
+        
+        if (mode == DSO)
+        { 
+            for(auto s : _signals){
+                if (s->get_type() == SR_CHANNEL_DSO){
+                    view::DsoSignal *ch = (view::DsoSignal*)s;
+                    _capture_data->get_dso()->set_data_scale(ch->get_scale(), ch->get_index());                                                 
+                }
+            }
         }
     }
 
