@@ -1132,6 +1132,16 @@ int64_t View::get_max_offset()
                 (get_view_width() * MaxViewRate));
 }
 
+int64_t View::get_logic_lst_data_offset(){
+    return ceil((_session->get_logic_data_view_time() / _scale) -
+                (get_view_width() * MaxViewRate));
+}
+
+void View::scroll_to_logic_last_data_time()
+{
+    set_scale_offset(scale(), get_logic_lst_data_offset() + 10);
+}
+
 // -- calibration dialog
 void View::show_calibration()
 {
@@ -1273,9 +1283,9 @@ double View::index2pixel(uint64_t index, bool has_hoff)
 uint64_t View::pixel2index(double pixel)
 {
     const double samples_per_pixel = session().cur_snap_samplerate() * scale();
-    uint64_t index = (pixel + offset()) * samples_per_pixel - trig_hoff();
+    double index = (pixel + offset()) * samples_per_pixel - trig_hoff();
 
-    return index;
+    return (uint64_t)std::round(index);
 }
 
 void View::set_receive_len(uint64_t len)
