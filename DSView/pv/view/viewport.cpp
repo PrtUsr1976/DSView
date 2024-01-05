@@ -463,6 +463,17 @@ void Viewport::paintSignals(QPainter &p, QColor fore, QColor back)
             }
             p.setPen(fore);
             p.drawText(_view.get_view_rect(), Qt::AlignLeft | Qt::AlignTop, type_str);
+
+            if (_view.session().get_device()->is_hardware())
+            {
+                if (_view.session().dso_data_is_out_off_range()){
+                    QString data_status = L_S(STR_PAGE_DLG, S_ID(IDS_DLG_DATA_OUT_OFF_RANGE), "Out off range");
+                    data_status += "! ";
+                    p.setPen(QColor(255,0,0,200));
+                    p.drawText(_view.get_view_rect(), Qt::AlignRight | Qt::AlignTop, data_status);
+                    p.setPen(fore);
+                }                 
+            }           
         }
     }
 }
@@ -645,7 +656,7 @@ void Viewport::mousePressEvent(QMouseEvent *event)
             if (_hover_hit) {
                 const int64_t index = _view.pixel2index(event->pos().x());
                 auto &cursor_list = _view.get_cursorList();
-                _view.add_cursor(view::Ruler::CursorColor[cursor_list.size() % 8], index);
+                _view.add_cursor(index);
                 _view.show_cursors(true);
             }
         }
@@ -1191,7 +1202,7 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *event)
             }
 
             auto &cursor_list = _view.get_cursorList();
-            _view.add_cursor(view::Ruler::CursorColor[cursor_list.size() % 8], index);
+            _view.add_cursor(view::Ruler::CursorColorTable[cursor_list.size() % CURSOR_COLOR_TABLE_SIZE], index);
             _view.show_cursors(true);
         }
 
@@ -1220,7 +1231,7 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *event)
             const double curX = event->pos().x();
             index = _view.pixel2index(curX);
             auto &cursor_list = _view.get_cursorList();
-            _view.add_cursor(view::Ruler::CursorColor[cursor_list.size() % 8], index);
+            _view.add_cursor(view::Ruler::CursorColorTable[cursor_list.size() % CURSOR_COLOR_TABLE_SIZE], index);
             _view.show_cursors(true);
         }
     }
@@ -1229,6 +1240,10 @@ void Viewport::mouseDoubleClickEvent(QMouseEvent *event)
 void Viewport::wheelEvent(QWheelEvent *event)
 {
     assert(event);
+
+    if (_view.header_is_draging()){
+        return;
+    }
 
     int x = 0;  //mouse x pos
     int delta = 0;
@@ -2025,7 +2040,7 @@ void Viewport::add_cursor_y()
     //const double curX = _menu_pos.x();
     index = _view.pixel2index(_cur_preX);
     auto &cursor_list = _view.get_cursorList();
-    _view.add_cursor(view::Ruler::CursorColor[cursor_list.size() % 8], index);
+    _view.add_cursor(view::Ruler::CursorColorTable[cursor_list.size() % CURSOR_COLOR_TABLE_SIZE], index);
     _view.show_cursors(true);
 }
 
@@ -2033,7 +2048,7 @@ void Viewport::add_cursor_x()
 {
     double ypos = (_cur_preY - _view.get_view_rect().top()) * 1.0 / _view.get_view_height();
     auto &cursor_list = _view.get_cursorList();
-    _view.add_xcursor(view::Ruler::CursorColor[cursor_list.size() % 8], ypos, ypos);
+    _view.add_xcursor(view::Ruler::CursorColorTable[cursor_list.size() % CURSOR_COLOR_TABLE_SIZE], ypos, ypos);
     _view.show_xcursors(true);
 }
 

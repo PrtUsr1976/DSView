@@ -217,11 +217,10 @@ public:
     /*
      * cursorList
      */
-    inline std::list<Cursor*>& get_cursorList(){
-        return _cursorList;
-    }
+    std::list<Cursor*>& get_cursorList();
 
     void add_cursor(QColor color, uint64_t index);
+    void add_cursor(uint64_t index);
     void del_cursor(Cursor* cursor);
     void clear_cursors();
     void set_cursor_middle(int index);
@@ -229,6 +228,8 @@ public:
     inline Cursor* get_trig_cursor(){
         return _trig_cursor;
     }
+
+    Cursor* get_cursor_by_index(int index);
 
     inline Cursor* get_search_cursor(){
         return _search_cursor;
@@ -325,8 +326,8 @@ public:
 
     //IFontForm
     void update_font() override;
-
     void check_measure();
+    bool header_is_draging();
 
 signals:
 	void hover_point_changed();
@@ -456,7 +457,8 @@ private:
     double      _trig_hoff;
 
 	bool        _show_cursors;
-    std::list<Cursor*> _cursorList;
+    std::list<Cursor*> _logic_cursors;
+    std::list<Cursor*> _dso_cursors;
     Cursor      *_trig_cursor;
     bool        _show_trig_cursor;
     Cursor      *_search_cursor;

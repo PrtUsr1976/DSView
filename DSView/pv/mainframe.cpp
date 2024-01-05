@@ -68,16 +68,14 @@ MainFrame::MainFrame()
     _freezing = false; 
     _titleBar = NULL;
     _mainWindow = NULL;
+    _is_native_title = false;
 
     AppControl::Instance()->SetTopWindow(this);
 
-    setAttribute(Qt::WA_TranslucentBackground);
-    // Make this a borderless window which can't
-    // be resized or moved via the window system
     #ifdef _WIN32
-    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint | Qt::WindowMinMaxButtonsHint);
+        _is_native_title = true;       
     #else
-    setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+        _is_native_title = false;
     #endif
 
     setMinimumWidth(MainWindow::Min_Width);
@@ -91,6 +89,15 @@ MainFrame::MainFrame()
     // Title
     _titleBar = new toolbars::TitleBar(true, this);
 
+    if (_is_native_title){
+        _titleBar->setVisible(false);
+        _titleBar->set_native();
+    }
+    else{
+        setWindowFlags(Qt::Window | Qt::FramelessWindowHint | Qt::WindowSystemMenuHint);
+        setAttribute(Qt::WA_TranslucentBackground);
+    }    
+
     // MainWindow
     _mainWindow = new MainWindow(_titleBar, this);
     _mainWindow->setWindowFlags(Qt::Widget);
@@ -101,45 +108,52 @@ MainFrame::MainFrame()
     vbox->addWidget(_titleBar);
     vbox->addWidget(_mainWindow);
 
-    _top_left = new widgets::Border (TopLeft, this);
-    _top_left->setFixedSize(Margin, Margin);
-    _top_left->installEventFilter(this);
-    _top = new widgets::Border (Top, this);
-    _top->setFixedHeight(Margin);
-    _top->installEventFilter(this);
-    _top_right = new widgets::Border (TopRight, this);
-    _top_right->setFixedSize(Margin, Margin);
-    _top_right->installEventFilter(this);
-
-    _left = new widgets::Border (Left, this);
-    _left->setFixedWidth(Margin);
-    _left->installEventFilter(this);
-    _right = new widgets::Border (Right, this);
-    _right->setFixedWidth(Margin);
-    _right->installEventFilter(this);
-
-    _bottom_left = new widgets::Border (BottomLeft, this);
-    _bottom_left->setFixedSize(Margin, Margin);
-    _bottom_left->installEventFilter(this);
-    _bottom = new widgets::Border (Bottom, this);
-    _bottom->setFixedHeight(Margin);
-    _bottom->installEventFilter(this);
-    _bottom_right = new widgets::Border (BottomRight, this);
-    _bottom_right->setFixedSize(Margin, Margin);
-    _bottom_right->installEventFilter(this);
-
     _layout = new QGridLayout(this);
     _layout->setSpacing(0);
     _layout->setContentsMargins(0,0,0,0);
-    _layout->addWidget(_top_left, 0, 0);
-    _layout->addWidget(_top, 0, 1);
-    _layout->addWidget(_top_right, 0, 2);
-    _layout->addWidget(_left, 1, 0);
-    _layout->addLayout(vbox, 1, 1);
-    _layout->addWidget(_right, 1, 2);
-    _layout->addWidget(_bottom_left, 2, 0);
-    _layout->addWidget(_bottom, 2, 1);
-    _layout->addWidget(_bottom_right, 2, 2);
+
+    if (_is_native_title){
+        _layout->addLayout(vbox, 0, 0);
+    }
+    else
+    {
+        _top_left = new widgets::Border (TopLeft, this);
+        _top_left->setFixedSize(Margin, Margin);
+        _top_left->installEventFilter(this);
+        _top = new widgets::Border (Top, this);
+        _top->setFixedHeight(Margin);
+        _top->installEventFilter(this);
+        _top_right = new widgets::Border (TopRight, this);
+        _top_right->setFixedSize(Margin, Margin);
+        _top_right->installEventFilter(this);
+
+        _left = new widgets::Border (Left, this);
+        _left->setFixedWidth(Margin);
+        _left->installEventFilter(this);
+        _right = new widgets::Border (Right, this);
+        _right->setFixedWidth(Margin);
+        _right->installEventFilter(this);
+
+        _bottom_left = new widgets::Border (BottomLeft, this);
+        _bottom_left->setFixedSize(Margin, Margin);
+        _bottom_left->installEventFilter(this);
+        _bottom = new widgets::Border (Bottom, this);
+        _bottom->setFixedHeight(Margin);
+        _bottom->installEventFilter(this);
+        _bottom_right = new widgets::Border (BottomRight, this);
+        _bottom_right->setFixedSize(Margin, Margin);
+        _bottom_right->installEventFilter(this);
+
+        _layout->addWidget(_top_left, 0, 0);
+        _layout->addWidget(_top, 0, 1);
+        _layout->addWidget(_top_right, 0, 2);
+        _layout->addWidget(_left, 1, 0);
+        _layout->addLayout(vbox, 1, 1);
+        _layout->addWidget(_right, 1, 2);
+        _layout->addWidget(_bottom_left, 2, 0);
+        _layout->addWidget(_bottom, 2, 1);
+        _layout->addWidget(_bottom_right, 2, 2);
+    }
 
 #ifdef _WIN32
     _taskBtn = new QWinTaskbarButton(this);
@@ -185,6 +199,10 @@ void MainFrame::unfreezing()
 
 void MainFrame::hide_border()
 {
+    if (_is_native_title){
+        return;
+    }
+
     _top_left->setVisible(false);
     _top_right->setVisible(false);
     _top->setVisible(false);
@@ -197,6 +215,10 @@ void MainFrame::hide_border()
 
 void MainFrame::show_border()
 { 
+    if (_is_native_title){
+        return;
+    }
+
     _top_left->setVisible(true);
     _top_right->setVisible(true);
     _top->setVisible(true);
@@ -222,8 +244,8 @@ void MainFrame::showMaximized()
     if (sk >= 1.5)
     {
         auto rect = QGuiApplication::primaryScreen()->availableGeometry();  
-        this->move(rect.left(), rect.top());
-        this->resize(rect.width(), rect.height());
+       // this->move(rect.left(), rect.top());
+        //this->resize(rect.width(), rect.height());
     }
 #endif
 
@@ -238,6 +260,10 @@ void MainFrame::showMinimized()
 
 bool MainFrame::eventFilter(QObject *object, QEvent *event)
 {
+    if (_is_native_title){
+        return QFrame::eventFilter(object, event);
+    }
+
     const QEvent::Type type = event->type();
     const QMouseEvent *const mouse_event = (QMouseEvent*)event;
     int newWidth;
@@ -292,13 +318,13 @@ bool MainFrame::eventFilter(QObject *object, QEvent *event)
 
   if (type == QEvent::MouseMove) {
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
-    int x0 = (int)mouse_event->globalPosition().x();
-    int y0 = (int)mouse_event->globalPosition().y();
-#else
-    int x0 = mouse_event->globalX();
-    int y0 = mouse_event->globalY();
-#endif
+        #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
+            int x0 = (int)mouse_event->globalPosition().x();
+            int y0 = (int)mouse_event->globalPosition().y();
+        #else
+            int x0 = mouse_event->globalX();
+            int y0 = mouse_event->globalY();
+        #endif
 
          if(mouse_event->buttons().testFlag(Qt::LeftButton)) {
             if (!_freezing) {
@@ -406,12 +432,16 @@ bool MainFrame::eventFilter(QObject *object, QEvent *event)
 
  void MainFrame::saveWindowRegion()
  {
-     AppConfig &app = AppConfig::Instance();    
-     QRect rc = geometry();
-     app.frameOptions.left = rc.left();
-     app.frameOptions.top = rc.top();
-     app.frameOptions.right = rc.right();
-     app.frameOptions.bottom = rc.bottom();
+    AppConfig &app = AppConfig::Instance();    
+    QRect rc = geometry();
+    app.frameOptions.left = rc.left();
+    app.frameOptions.top = rc.top();
+    app.frameOptions.right = rc.right();
+    app.frameOptions.bottom = rc.bottom();
+    
+    QRect frc = frameGeometry();
+    app.frameOptions.x = frc.x();
+    app.frameOptions.y = frc.y();
  }
 
 void MainFrame::writeSettings()
@@ -434,13 +464,15 @@ void MainFrame::readSettings()
     AppConfig &app = AppConfig::Instance(); 
    
     if (app.frameOptions.language > 0){
-         _mainWindow->switchLanguage(app.frameOptions.language);
+        _mainWindow->switchLanguage(app.frameOptions.language);
     }
 
     int left = app.frameOptions.left;
     int top = app.frameOptions.top;
     int right = app.frameOptions.right;
     int bottom = app.frameOptions.bottom;
+    int x = app.frameOptions.x;
+    int y = app.frameOptions.y;
 
     bool bReset = false;
     int scrIndex = -1;
@@ -473,7 +505,10 @@ void MainFrame::readSettings()
 
     if (app.frameOptions.isMax)
     {
+        QRect rc  = QGuiApplication::screens().at(scrIndex)->availableGeometry();
+        move(rc.left(), rc.top());
         showMaximized(); // show max by system api
+        dsv_info("show as max, screens:%s", QGuiApplication::screens().at(scrIndex)->name().toStdString().c_str());
     }
     else if (bReset)
     { 
@@ -482,11 +517,24 @@ void MainFrame::readSettings()
         const int origX = std::max(0, (trc.width() - width()) / 2);
         const int origY = std::max(0, (trc.height() - height()) / 2);
         move(origX, origY);
+        dsv_info("reset, screens:%s", QGuiApplication::screens().at(scrIndex)->name().toStdString().c_str());
     }
     else
-    {
+    {    
         resize(right - left, bottom - top);
+
+#ifdef _WIN32
+        if (y != -10000){
+            move(x, y);
+        }
+        else{
+            move(left, top);
+        }
+#else
         move(left, top);
+#endif
+
+        dsv_info("restore, screens:%s", QGuiApplication::screens().at(scrIndex)->name().toStdString().c_str());
     }
 
     // restore dockwidgets

@@ -117,6 +117,7 @@ namespace pv
         _frame = parent;
 
         assert(title_bar);
+        assert(_frame);
 
         _title_bar = title_bar;
         AppControl::Instance()->add_font_form(title_bar);
@@ -626,6 +627,7 @@ namespace pv
         _session->set_saving(true);
 
         StoreProgress *dlg = new StoreProgress(_session, this);
+        dlg->SetView(_view);
         dlg->save_run(this);
     }
 
@@ -639,6 +641,7 @@ namespace pv
         }
 
         StoreProgress *dlg = new StoreProgress(_session, this);
+        dlg->SetView(_view);
         dlg->export_run();
     }
 
@@ -1423,6 +1426,10 @@ namespace pv
         qApp->setStyleSheet(qss.readAll());
         qss.close();
 
+#ifdef _WIN32
+        setDark_Titlebar(reinterpret_cast<HWND>(_frame->winId()), style == THEME_STYLE_DARK);
+#endif
+
         data_updated();
     }
 
@@ -1833,6 +1840,7 @@ namespace pv
                 _msg->close();
                 _msg = NULL;
             }
+            _view->hide_calibration();
 
             _protocol_widget->del_all_protocol();
             _view->reload();
@@ -1922,6 +1930,7 @@ namespace pv
             reset_all_view();
             load_device_config();
             update_title_bar_text();
+            _view->hide_calibration();
 
             update_toolbar_view_status();
             _sampling_bar->update_sample_rate_list();
@@ -2186,5 +2195,29 @@ namespace pv
         
         _view->update_all_trace_postion();
     }
+
+#ifdef _WIN32
+    void MainWindow::setDark_Titlebar(HWND hwnd, bool isDarkStyle)
+    {
+        HMODULE hUxtheme = LoadLibraryExW(L"uxtheme.dll", NULL, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        HMODULE hUser32 = GetModuleHandleW(L"user32.dll");
+        fnAllowDarkModeForWindow AllowDarkModeForWindow
+            = reinterpret_cast<fnAllowDarkModeForWindow>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(133)));
+        fnSetPreferredAppMode SetPreferredAppMode
+            = reinterpret_cast<fnSetPreferredAppMode>(GetProcAddress(hUxtheme, MAKEINTRESOURCEA(135)));
+        fnSetWindowCompositionAttribute SetWindowCompositionAttribute
+            = reinterpret_cast<fnSetWindowCompositionAttribute>(GetProcAddress(hUser32, "SetWindowCompositionAttribute"));
+
+        SetPreferredAppMode(AllowDark);
+        BOOL dark = isDarkStyle;
+        AllowDarkModeForWindow(hwnd, dark);
+        WINDOWCOMPOSITIONATTRIBDATA data = {
+            WCA_USEDARKMODECOLORS,
+            &dark,
+            sizeof(dark)
+        };
+        SetWindowCompositionAttribute(hwnd, &data);
+    }
+#endif
 
 } // namespace pv
