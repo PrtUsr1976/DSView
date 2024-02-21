@@ -31,6 +31,7 @@
 #include "../dsvdef.h"
 #include "../config/appconfig.h"
 #include "../ui/fn.h"
+#include "../ui/popupdlglist.h"
 
 namespace pv {
 namespace dialogs {
@@ -81,6 +82,8 @@ DSDialog::~DSDialog()
     DESTROY_QT_OBJECT(_titlebar);
     DESTROY_QT_OBJECT(_shadow);
     DESTROY_QT_OBJECT(_base_button);
+
+    PopupDlgList::RemoveDlgFromList(this);
 }
 
 void DSDialog::accept()
@@ -129,6 +132,8 @@ int DSDialog::exec()
     }
 
     update_font();
+
+    PopupDlgList::AddDlgTolist(this);
  
     return QDialog::exec();
 }
@@ -159,7 +164,7 @@ void DSDialog::build_base(bool hasClose)
     _main_widget->setAutoFillBackground(true); 
     this->setGraphicsEffect(_shadow);
 
-    _titlebar = new toolbars::TitleBar(false, this, hasClose);
+    _titlebar = new toolbars::TitleBar(false, this, NULL,hasClose);
     _main_layout->addWidget(_titlebar);
 
     _titleSpaceLine = new QWidget(this);

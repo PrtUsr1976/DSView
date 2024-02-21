@@ -26,7 +26,7 @@
 #include <QKeyEvent>
 
 class DsComboBox : public QComboBox
-{
+{ 
 public:
     explicit DsComboBox(QWidget *parent = nullptr);
 };
