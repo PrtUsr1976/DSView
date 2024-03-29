@@ -39,6 +39,7 @@
 #include "log.h"
 #include "../config.h"
 #include "winshadow.h"
+#include "mainframe.h"
 
 #define FIXED_WIDTH(widget) (widget->minimumWidth() >= widget->maximumWidth())
 #define FIXED_HEIGHT(widget) (widget->minimumHeight() >= widget->maximumHeight())
@@ -48,7 +49,7 @@ namespace pv {
 
 //-----------------------------WinNativeWidget 
 WinNativeWidget::WinNativeWidget(const int x, const int y, const int width, 
-        const int height, bool isDark)
+        const int height, QColor backColor)
 {   
     _childWindow = nullptr;
     childWidget = nullptr;
@@ -60,6 +61,9 @@ WinNativeWidget::WinNativeWidget(const int x, const int y, const int width,
     _hCurrentMonitor = NULL;
     _shadow = NULL; 
     _border_color = QColor(0x80,0x80,0x80);
+    int r = backColor.red();
+    int g = backColor.green();
+    int b = backColor.blue();
 
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     WNDCLASSEX wcx;
@@ -74,13 +78,7 @@ WinNativeWidget::WinNativeWidget(const int x, const int y, const int width,
     wcx.cbWndExtra = 0;
     wcx.lpszClassName = L"DSViewWindowClass";
     wcx.hCursor = LoadCursor(hInstance, IDC_ARROW);
-
-    if (isDark){
-        wcx.hbrBackground = CreateSolidBrush(RGB(38, 38, 38));
-    }
-    else{
-        wcx.hbrBackground = CreateSolidBrush(RGB(248, 248, 248));
-    }
+    wcx.hbrBackground = CreateSolidBrush(RGB(r, g, b));
  
     RegisterClassEx(&wcx);
     if (FAILED(RegisterClassEx(&wcx)))
@@ -118,7 +116,7 @@ WinNativeWidget::~WinNativeWidget()
     }  
 }
 
-void WinNativeWidget::SetChildWidget(QWidget *w)
+void WinNativeWidget::SetChildWidget(MainFrame *w)
 { 
     childWidget = w;
     _childWindow = NULL;
@@ -162,7 +160,20 @@ LRESULT CALLBACK WinNativeWidget::WndProc(HWND hWnd, UINT message, WPARAM wParam
                 TrackPopupMenu(GetSystemMenu(hWnd, false), TPM_TOPALIGN | TPM_LEFTALIGN, winrect.left + 5, winrect.top + 5, 0, hWnd, NULL);
             }
             break;;
-        }      
+        }
+        case WM_KEYDOWN:
+        { 
+            //enable the hot key.
+            QKeyEvent keyEvent(QEvent::KeyPress, (int)wParam, 0);
+            QApplication::sendEvent(self->childWidget->GetBodyView(), &keyEvent);
+            break;
+        }
+        case WM_KEYUP:
+        {   
+            QKeyEvent keyEvent(QEvent::KeyRelease, (int)wParam, 0);
+            QApplication::sendEvent(self->childWidget->GetBodyView(), &keyEvent);
+            break;
+        }
         case WM_NCCALCSIZE:
         { 
             if (!wParam || self->IsMaxsized()){
@@ -439,23 +450,6 @@ bool WinNativeWidget::getMonitorWorkArea(HMONITOR hMonitor, int *outWidth, int *
     }
 
     return false;
-}
-
-void WinNativeWidget::resizeSelf()
-{
-    if (_hWnd)
-    {
-        RECT rc;
-        GetWindowRect(_hWnd, &rc);
-        int x = rc.left;
-        int y = rc.top;
-        int w = rc.right - rc.left;
-        int h = rc.bottom - rc.top;
-
-        MoveWindow(_hWnd, x, y, w - 1 , h - 1 , 1);
-        MoveWindow(_hWnd, x, y, w , h , 1);
-        ShowWindow(_hWnd, SW_SHOW);
-    }
 }
 
 void WinNativeWidget::ResizeChild()

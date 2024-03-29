@@ -100,6 +100,8 @@ private:
 private:
     QComboBox* create_probe_selector(QWidget *parent);
     void update_probe_selector(QComboBox *selector);
+    void adjusLabelSize();
+    void adjust_form_size(QWidget *wid);
 
 private slots:
     void goto_cursor();
@@ -111,6 +113,8 @@ private slots:
     void update_dist();
     void update_edge();
     void set_cursor_btn_color(QPushButton *btn);
+    void set_cursor_btn_color(QPushButton *btn, QColor cursorColor, QColor bkColor, bool isCursor);
+    
     void del_cursor();
     void add_dist_measure();
 

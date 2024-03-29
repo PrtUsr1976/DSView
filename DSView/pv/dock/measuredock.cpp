@@ -181,10 +181,17 @@ void MeasureDock::retranslateUi()
     _time_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_TIME_SAMPLES), "Time/Samples"));
     _add_dec_label->setText(_time_label->text());
 
+    /*
     _w_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_W), "W: "));
     _p_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_P), "P: "));
     _f_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_F), "F: "));
     _d_label->setText(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_D), "D: "));
+    */
+
+    _w_label->setText("W:");
+    _p_label->setText("P:");
+    _f_label->setText("F:");
+    _d_label->setText("D:");
 }
 
 void MeasureDock::reStyle()
@@ -208,6 +215,8 @@ void MeasureDock::reStyle()
     {
         (*it).del_bt->setIcon(QIcon(iconPath+"/del.svg"));
     }
+
+    update_dist();
 }
 
 void MeasureDock::refresh()
@@ -235,6 +244,7 @@ void MeasureDock::measure_updated()
     _period_label->setText(_view.get_measure("period"));
     _freq_label->setText(_view.get_measure("frequency"));
     _duty_label->setText(_view.get_measure("duty"));
+    adjusLabelSize();
 }
 
 void MeasureDock::build_dist_pannel()
@@ -584,23 +594,25 @@ void MeasureDock::update_dist()
 {
     auto &cursor_list = _view.get_cursorList();
 
+    QColor bkColor = AppConfig::Instance().GetStyleColor(); 
+
     for (auto &inf : _dist_row_list) 
     {  
         if (inf.cursor1 != -1) {
             if (inf.cursor1 > (int)cursor_list.size()) {
                 inf.start_bt->setText("");
-                set_cursor_btn_color(inf.start_bt);
                 inf.cursor1 = -1;
             }
         }
+        set_cursor_btn_color(inf.start_bt);
 
         if (inf.cursor2 != -1) {
             if (inf.cursor2 > (int)cursor_list.size()) {
-                inf.end_bt->setText("");
-                set_cursor_btn_color(inf.end_bt);
+                inf.end_bt->setText("");                
                 inf.cursor2 = -1;
             }
         }
+        set_cursor_btn_color(inf.end_bt);
 
         if (inf.cursor1 != -1 && inf.cursor2 != -1) {
             int64_t delta = _view.get_cursor_samples(inf.cursor1-1) -
@@ -671,13 +683,23 @@ void MeasureDock::update_edge()
 
 void MeasureDock::set_cursor_btn_color(QPushButton *btn)
 {
-    bool ret;
-    const unsigned int start = btn->text().toInt(&ret) - 1;
-    QColor cursor_color = ret ? view::Ruler::CursorColorTable[start%CURSOR_COLOR_TABLE_SIZE] : QColor("#302F2F");
-    QString border_width = ret ? "0px" : "1px";
-    QString normal = "{background-color:" + cursor_color.name() +
+    //#302F2F
+   // QColor bkColor = AppConfig::Instance().IsDarkStyle() ? QColor("#383838") : QColor("#FFFFFF");
+
+    QColor bkColor = AppConfig::Instance().GetStyleColor();
+    bool isCursor = false;
+    const unsigned int start = btn->text().toInt(&isCursor) - 1; 
+    QColor cursor_color = isCursor ? view::Ruler::CursorColorTable[start%CURSOR_COLOR_TABLE_SIZE] : bkColor;
+    set_cursor_btn_color(btn, cursor_color, bkColor, isCursor);
+}
+
+void MeasureDock::set_cursor_btn_color(QPushButton *btn, QColor cursorColor, QColor bkColor, bool isCursor)
+{  
+    QString border_width = isCursor ? "0px" : "1px";
+    QString hoverColor = isCursor ? cursorColor.darker().name() : bkColor.name();
+    QString normal = "{background-color:" + cursorColor.name() +
             "; color:black" + "; border-width:" + border_width + ";}";
-    QString hover = "{background-color:" + cursor_color.darker().name() +
+    QString hover = "{background-color:" + hoverColor +
             "; color:black" + "; border-width:" + border_width + ";}";
     QString style = "QPushButton:hover" + hover +
                     "QPushButton" + normal;
@@ -700,6 +722,11 @@ void MeasureDock::update_probe_selector(QComboBox *selector)
             selector->addItem(QString::number(s->get_index()));
         }
     }
+}
+
+void MeasureDock::adjusLabelSize()
+{  
+   this->adjust_form_size(this);
 }
 
 void MeasureDock::cursor_moving()
@@ -729,6 +756,8 @@ void MeasureDock::reCalc()
     cursor_update();
     update_dist();
     update_edge();
+
+    adjusLabelSize();
 }
 
 void MeasureDock::goto_cursor()
@@ -802,6 +831,8 @@ void MeasureDock::cursor_update()
         index++;
         cursor_dex++;
     }
+
+    adjusLabelSize();
 }
 
 void MeasureDock::del_cursor()
@@ -836,6 +867,46 @@ void MeasureDock::update_font()
     ui::set_form_font(this, font);
     font.setPointSizeF(font.pointSizeF() + 1);
     this->parentWidget()->setFont(font);
+
+    adjusLabelSize();
+}
+
+void MeasureDock::adjust_form_size(QWidget *wid)
+{
+    assert(wid);
+ 
+    QGroupBox *mainGroup = _dist_groupBox;
+
+    QString str = "+12345678999ms/12345678999";
+    QFont font = this->font();
+    font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
+    QFontMetrics fm(font); 
+    int max_label_width = fm.horizontalAdvance(str) + 100;
+
+    auto labels = wid->findChildren<QLabel*>();
+    for(auto o : labels)
+    { 
+        QRect rc = fm.boundingRect(o->text());
+        QSize size(rc.width() + 15, rc.height()); 
+        o->setFixedSize(size);
+    }
+
+    int mouse_info_label_width = fm.horizontalAdvance("##########");
+    _width_label->setFixedWidth(mouse_info_label_width);
+    _period_label->setFixedWidth(mouse_info_label_width);
+    _freq_label->setFixedWidth(mouse_info_label_width);
+    _duty_label->setFixedWidth(mouse_info_label_width);
+   
+    auto groups = wid->findChildren<QGroupBox*>();
+    for(auto o : groups)
+    { 
+        o->setFixedWidth(max_label_width + 10);
+    }
+
+    QWidget *pannel = dynamic_cast<QWidget*>(mainGroup->parent());
+    if (pannel != NULL){ 
+        pannel->setFixedWidth(max_label_width + 20);
+    }
 }
 
 } // namespace dock

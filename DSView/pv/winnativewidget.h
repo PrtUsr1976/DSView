@@ -29,6 +29,7 @@
 #include <Windowsx.h>
 #include <QWidget>
 #include <QByteArray>
+#include <QColor>
 
 #include "interface/icallbacks.h"
 
@@ -44,17 +45,18 @@
 namespace pv {
 
 class WinShadow;
+class MainFrame;
 
 class WinNativeWidget
 {
 public:
 
-    WinNativeWidget(const int x, const int y, const int width, const int heigh, bool isDark);
+    WinNativeWidget(const int x, const int y, const int width, const int heigh, QColor backColor);
     ~WinNativeWidget();
  
     static LRESULT CALLBACK WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam);
 
-    void SetChildWidget(QWidget *w);
+    void SetChildWidget(MainFrame *w);
 
     void setGeometry(const int x, const int y, const int width, const int height);
 
@@ -105,7 +107,7 @@ private:
     
 
 private: 
-    QWidget*    childWidget;
+    MainFrame*   childWidget;
     HWND        _childWindow;
     HWND        _hWnd;
     QWidget     *_titleBarWidget;
