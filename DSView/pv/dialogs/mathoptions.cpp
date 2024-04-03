@@ -20,19 +20,19 @@
  */
 
 #include "mathoptions.h"
-#include "../sigsession.h"
-#include "../view/view.h"
-#include "../view/mathtrace.h"
-#include "../data/mathstack.h"
-
 #include <QCheckBox>
 #include <QVariant>
 #include <QLabel>
 #include <QTabBar>
 #include <QBitmap>
 
+#include "../sigsession.h"
+#include "../view/view.h"
+#include "../view/mathtrace.h"
+#include "../data/mathstack.h"
 #include "../ui/langresource.h"
-  
+#include "../ui/fn.h"
+#include "../config/appconfig.h"
 
 using namespace boost;
 using namespace std;
@@ -78,6 +78,10 @@ MathOptions::MathOptions(SigSession *session, QWidget *parent) :
     _src2_group = new QGroupBox(this);
     QHBoxLayout *src1_layout = new QHBoxLayout();
     QHBoxLayout *src2_layout = new QHBoxLayout();
+
+    src1_layout->setContentsMargins(5, 15, 5, 5);
+    src2_layout->setContentsMargins(5, 15, 5, 5);
+    type_layout->setContentsMargins(5, 15, 5, 5);
 
     for(auto s : _session->get_signals()) {
         if (s->signal_type() == SR_CHANNEL_DSO) {
@@ -155,14 +159,12 @@ MathOptions::MathOptions(SigSession *session, QWidget *parent) :
     connect(&_button_box, SIGNAL(rejected()), this, SLOT(reject()));
     connect(&_button_box, SIGNAL(accepted()), this, SLOT(accept()));
 
-    retranslateUi();
+    ADD_UI(this);
 }
 
-void MathOptions::changeEvent(QEvent *event)
+MathOptions::~MathOptions()
 {
-    if (event->type() == QEvent::LanguageChange)
-        retranslateUi();
-    DSDialog::changeEvent(event);
+    REMOVE_UI(this);
 }
 
 void MathOptions::retranslateUi()
@@ -176,9 +178,12 @@ void MathOptions::retranslateUi()
 
 void MathOptions::accept()
 {
-	using namespace Qt;
+    using namespace Qt;
     QDialog::accept();
+}
 
+void MathOptions::Apply()
+{
     int src1 = -1;
     int src2 = -1;
     data::MathStack::MathType type = data::MathStack::MATH_ADD;
@@ -226,6 +231,22 @@ void MathOptions::reject()
 {
     using namespace Qt;
     QDialog::reject();
+}
+
+void MathOptions::UpdateLanguage()
+{
+    retranslateUi();
+}
+
+void MathOptions::UpdateTheme()
+{
+}
+
+void MathOptions::UpdateFont()
+{ 
+    QFont font = this->font();
+    font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
+    ui::set_form_font(this, font);
 }
 
 } // namespace dialogs

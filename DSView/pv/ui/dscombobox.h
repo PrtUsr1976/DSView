@@ -25,21 +25,13 @@
 #include <QComboBox>
 #include <QKeyEvent>
 
-class DsComboBox : public QComboBox
-{ 
-public:
-    explicit DsComboBox(QWidget *parent = nullptr);
-};
 
-/*
 class DsComboBox : public QComboBox
 {
-    Q_OBJECT
-
 public:
     explicit DsComboBox(QWidget *parent = nullptr);
 
-    void addItem(const QString &atext, const QVariant &userData = QVariant());
+    ~DsComboBox(); 
 
 public:
     void showPopup() override;
@@ -51,10 +43,11 @@ public:
     } 
 
 private:
-    int     _contentWidth;
+    void measureSize();
+
+private: 
     bool    _bPopup;
 };
-*/
 
 
 #endif // DSCOMBOBOX_H

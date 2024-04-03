@@ -34,6 +34,7 @@
 #include <QRadioButton>
 #include <QCheckBox>
 #include <QDebug>
+#include <QFontMetrics>
 
 #include "../config/appconfig.h"
 #include "../ui/xtoolbutton.h"
@@ -147,39 +148,26 @@ namespace ui
         }
     }
 
-    void adjust_form_size(QWidget *wid)
+    QSize measure_string(QFont font, QString str)
     {
-        assert(wid);
+        QFontMetrics fm(font); 
+        QRect rc = fm.boundingRect(str);
+        return rc.size();
+    }
 
-        auto labels = wid->findChildren<QLabel*>();
-        for(auto o : labels)
-        { 
-            QSize size = o->sizeHint();
-            size.setWidth(size.width() + 5);  
-           o->setFixedWidth(size.width());
+    void adjust_label_size(QLabel *ctrl, AdjustSizeAction action)
+    {
+        QSize sz = measure_string(ctrl->font(), ctrl->text());
+
+        if (action == ADJUST_WIDTH){
+            ctrl->setFixedWidth(sz.width() + 5);
         }
-
-        int groupMaxWith = 0;
-  
-        auto groups = wid->findChildren<QGroupBox*>();
-        for(auto o : groups)
-        { 
-            QSize size = o->sizeHint();
-            int w = size.width() + 5;
-            if (w > groupMaxWith){
-                groupMaxWith = w;
-            }
+        else if (action == ADJUST_HEIGHT){
+            ctrl->setFixedHeight(sz.height() + 5);
         }
-
-        auto groups2 = wid->findChildren<QGroupBox*>();
-        for(auto o : groups2)
-        {
-            o->setFixedWidth(groupMaxWith);
-
-            QWidget *parent = dynamic_cast<QWidget*>(o->parent());
-            if (parent != NULL){ 
-                parent->setFixedWidth(groupMaxWith + 10);
-            }
+        else{
+            ctrl->setFixedHeight(sz.height() + 5);
+            ctrl->setFixedWidth(sz.width() + 5);
         }
     }
 
