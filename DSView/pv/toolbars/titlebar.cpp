@@ -30,18 +30,16 @@
 #include <QStyleOption>
 #include <assert.h>
 #include <QTimer>
+#include <QGuiApplication>
 
 #include "../config/appconfig.h"
 #include "../appcontrol.h"
 #include "../dsvdef.h"
 #include "../ui/fn.h"
+#include "../log.h"
 
 namespace pv {
 namespace toolbars {
-
-namespace{
-    static bool _is_able_drag = true;
-}
 
 TitleBar::TitleBar(bool top, QWidget *parent, ITitleParent *titleParent, bool hasClose) :
     QWidget(parent)
@@ -58,6 +56,7 @@ TitleBar::TitleBar(bool top, QWidget *parent, ITitleParent *titleParent, bool ha
    _is_native = false;
    _titleParent = titleParent;
    _is_done_moved = false; 
+   _is_able_drag = true;
 
     assert(parent);
 
@@ -71,9 +70,9 @@ TitleBar::TitleBar(bool top, QWidget *parent, ITitleParent *titleParent, bool ha
     lay1->addWidget(_title);
 
     if (_isTop) {
-        _minimizeButton = new XToolButton(this);
+        _minimizeButton = new QToolButton(this);
         _minimizeButton->setObjectName("MinimizeButton");
-        _maximizeButton = new XToolButton(this);
+        _maximizeButton = new QToolButton(this);
         _maximizeButton->setObjectName("MaximizeButton");
 
         lay1->addWidget(_minimizeButton);
@@ -86,7 +85,7 @@ TitleBar::TitleBar(bool top, QWidget *parent, ITitleParent *titleParent, bool ha
     }
 
     if (_isTop || _hasClose) {
-        _closeButton= new XToolButton(this);
+        _closeButton= new QToolButton(this);
         _closeButton->setObjectName("CloseButton");
         lay1->addWidget(_closeButton);
         connect(_closeButton, SIGNAL( clicked()), parent, SLOT(close()));
@@ -278,7 +277,26 @@ void TitleBar::mouseMoveEvent(QMouseEvent *event)
             _titleParent->MoveWindow(x, y);
         }
         else{
-            _parent->move(x, y);  
+
+#ifdef _WIN32
+
+        QRect screenRect = AppControl::Instance()->_screenRect;
+
+        if (screenRect.width() > 0 && QGuiApplication::screens().size() > 1)
+        {
+            QRect rect = _parent->frameGeometry();
+
+            if (x < screenRect.left()){
+                x = screenRect.left();
+            }
+            if (x + _parent->frameGeometry().width() > screenRect.right())
+            {
+                x = screenRect.right() - _parent->frameGeometry().width();
+            }
+        }
+#endif
+
+            _parent->move(x, y);
         }
         
         event->accept();

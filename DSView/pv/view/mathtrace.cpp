@@ -97,9 +97,11 @@ int MathTrace::get_name_width()
 }
 
 void MathTrace::update_vDial()
-{
-    _vDial->set_value(_math_stack->default_vDialValue());
-    _vDial->set_factor(_math_stack->default_factor());
+{   
+    auto v = _math_stack->default_vDialValue();
+    auto k = _math_stack->default_factor();
+    _vDial->set_value(v);
+    _vDial->set_factor(k);
 }
 
 void MathTrace::go_vDialPre()
@@ -137,6 +139,11 @@ void MathTrace::go_vDialNext()
 uint64_t MathTrace::get_vDialValue()
 {
     return _vDial->get_value();
+}
+
+uint64_t MathTrace::get_vDialfactor()
+{
+    return _vDial->get_factor();
 }
 
 uint16_t MathTrace::get_vDialSel()
@@ -324,6 +331,7 @@ void MathTrace::paint_envelope(QPainter &p,
 	QRectF *rect = rects;
     double top = get_view_rect().top();
     double bottom = get_view_rect().bottom();
+
     for(uint64_t sample = 0; sample < e.length-1; sample++) {
 		const float x = ((e.scale * sample + e.start) /
             samples_per_pixel - pixels_offset) + left + _view->trig_hoff()/samples_per_pixel;
@@ -423,17 +431,25 @@ void MathTrace::paint_hover_measure(QPainter &p, QColor fore, QColor back)
     }
 
     auto &cursor_list = _view->get_cursorList();
-    auto i = cursor_list.begin();
 
-    while (i != cursor_list.end()) {
+    for (auto cursor : cursor_list) {
         float pt_value;
-        const QPointF pt = get_point((*i)->index(), pt_value);
-        QString pt_str = get_voltage(pt_value, 2);
+        bool bError = false;
+
+        const QPointF pt = get_point(cursor->index(), pt_value, bError);
+
+        if (bError){
+            continue; //Have no value
+        }
+
+        const QString pt_str = get_voltage(pt_value, 2);    
+
         const int pt_width = p.boundingRect(0, 0, INT_MAX, INT_MAX,
             Qt::AlignLeft | Qt::AlignTop, pt_str).width() + 10;
         const int pt_height = p.boundingRect(0, 0, INT_MAX, INT_MAX,
             Qt::AlignLeft | Qt::AlignTop, pt_str).height();
         QRectF pt_rect(pt.x(), pt.y()-pt_height/2, pt_width, pt_height);
+
         if (pt_rect.right() > get_view_rect().right())
             pt_rect.moveRight(pt.x());
         if (pt_rect.top() < get_view_rect().top())
@@ -445,8 +461,6 @@ void MathTrace::paint_hover_measure(QPainter &p, QColor fore, QColor back)
         p.drawLine(pt.x()-2, pt.y()-2, pt.x()+2, pt.y()+2);
         p.drawLine(pt.x()+2, pt.y()-2, pt.x()-2, pt.y()+2);
         p.drawText(pt_rect, Qt::AlignCenter | Qt::AlignTop | Qt::TextDontClip, pt_str);
-
-        i++;
     }
 }
 
@@ -464,30 +478,49 @@ bool MathTrace::measure(const QPointF &p)
     if (_hover_index >= _math_stack->get_sample_num())
         return false;
 
-    _hover_point = get_point(_hover_index, _hover_voltage);
+    bool bError;
+    _hover_point = get_point(_hover_index, _hover_voltage, bError);
     _hover_en = true;
-    return true;
+
+    return !bError;
 }
 
-QPointF MathTrace::get_point(uint64_t index, float &value)
+QPointF MathTrace::get_point(uint64_t index, float &value, bool &out_Error)
 {
     QPointF pt = QPointF(0, 0);
+
+    out_Error = false;
+
+    if (index >= _math_stack->get_sample_num()){
+        out_Error = true;
+        return pt;
+    }
 
     const float top = get_view_rect().top();
     const float bottom = get_view_rect().bottom();
     const float zeroP = _zero_vrate * get_view_rect().height() + top;
     const float x = _view->index2pixel(index);
 
-    value = *_math_stack->get_math(index);
-    float y = min(max(top, zeroP - (value * _scale)), bottom);
+    float v = *_math_stack->get_math(index);
+    value = v * get_vDialfactor();
+    float y = min(max(top, zeroP - (v * _scale)), bottom);
     pt = QPointF(x, y);
     return pt;
 }
 
 QString MathTrace::get_voltage(double v, int p)
 {
-    return abs(v) >= 1 ? QString::number(v, 'f', p) + _math_stack->get_unit(1) :
-                         QString::number(v * 1000, 'f', p) + _math_stack->get_unit(0);
+    if (abs(v) >= 1000){
+        return QString::number(v / 1000, 'f', p) + _math_stack->get_unit(2);
+    }
+    else if (abs(v) >= 1){
+        return QString::number(v, 'f', p) + _math_stack->get_unit(1);
+    }
+    else{
+        return QString::number(v * 1000, 'f', p) + _math_stack->get_unit(0);
+    }
+   // return abs(v) >= 1 ? QString::number(v, 'f', p) + _math_stack->get_unit(1) :
+    //                    QString::number(v * 1000, 'f', p) + _math_stack->get_unit(0);
 }
 
 QString MathTrace::get_time(double t)

@@ -101,6 +101,7 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
 {  
    _trig_cursor = NULL;
    _search_cursor = NULL;
+   _cali = NULL;
 
    _session = session;
    _device_agent = session->get_device();
@@ -188,9 +189,6 @@ View::View(SigSession *session, pv::toolbars::SamplingBar *sampling_bar, QWidget
     _search_cursor = new Cursor(*this, -1, _search_pos);
     _search_cursor->set_colour(fore);
 
-    _cali = new pv::dialogs::Calibration(this);
-    _cali->hide();
-
 	connect(horizontalScrollBar(), SIGNAL(valueChanged(int)), this, SLOT(h_scroll_value_changed(int)));
 	connect(verticalScrollBar(), SIGNAL(valueChanged(int)), this, SLOT(v_scroll_value_changed(int)));
 
@@ -225,15 +223,17 @@ void View::set_device()
 
 void View::capture_init()
 {
+    int width = get_view_width();
+    if (width == 0){
+        return;
+    }
+
     int mode = _device_agent->get_work_mode();
 
     if (mode == DSO)
         show_trig_cursor(true);
     else if (!_session->is_repeating())
         show_trig_cursor(false);
-
-    int width = get_view_width();
-    assert(width > 0);
  
     _maxscale = _session->cur_sampletime() / (width * MaxViewRate);
 
@@ -249,9 +249,10 @@ void View::capture_init()
 void View::zoom(double steps)
 {
     int width = get_view_width();
-    assert(width > 0);
-
-    zoom(steps, width / 2);
+    if (width > 0)
+    {
+        zoom(steps, width / 2);
+    }
 }
 
 void View::set_update(Viewport *viewport, bool need_update)
@@ -279,12 +280,14 @@ void View::update_hori_res()
 
 bool View::zoom(double steps, int offset)
 {
+    int width = get_view_width();
+    if (width == 0){
+        return false;
+    }
+
     bool ret = true;
     _preScale = _scale;
     _preOffset = _offset;
-
-    int width = get_view_width();
-    assert(width > 0);
 
     if (_device_agent->get_work_mode() != DSO) {
         _scale *= std::pow(3.0/2.0, -steps);
@@ -325,11 +328,14 @@ bool View::zoom(double steps, int offset)
 
 void View::timebase_changed()
 {
-    if (_device_agent->get_work_mode() != DSO)
-        return;
-
     int width = get_view_width();
-    assert(width > 0);
+    if (width == 0){
+        return;
+    }
+
+    if (_device_agent->get_work_mode() != DSO){
+        return;
+    }
 
     double scale = this->scale();
     double hori_res = _sampling_bar->get_hori_res();
@@ -601,7 +607,9 @@ void View::update_scroll()
     assert(_viewcenter);
 
     int width = get_view_width();
-    assert(width > 0);
+    if (width == 0){
+        return;
+    }
 
     const QSize areaSize = QSize(width, get_view_height());
 
@@ -634,7 +642,9 @@ void View::update_scroll()
 void View::update_scale_offset()
 {   
     int width = get_view_width();
-    assert(width > 0);
+    if (width == 0){
+        return;
+    }
 
     if (_device_agent->get_work_mode() != DSO) {
         _maxscale = _session->cur_sampletime() / (width * MaxViewRate);     
@@ -899,14 +909,17 @@ int View::headerWidth()
 
 void View::resizeEvent(QResizeEvent*)
 {
+    int width = get_view_width();
+
+    if (width == 0){
+        return;
+    }
+
     reconstruct();
     setViewportMargins(headerWidth(), RulerHeight, 0, 0);
     update_margins();
     update_scroll();
     signals_changed(NULL);
-
-    int width = get_view_width();
-    assert(width > 0);
 
     if (_device_agent->get_work_mode() == DSO){
         _scale = _session->cur_view_time() / width;
@@ -936,7 +949,8 @@ void View::h_scroll_value_changed(int value)
 	const int range = horizontalScrollBar()->maximum();
 	if (range < MaxScrollValue)
         _offset = value;
-	else {
+	else 
+    {
         int64_t length = 0;
         int64_t offset = 0;
 		get_scroll_layout(length, offset);
@@ -980,11 +994,13 @@ void View::data_updated()
 void View::update_margins()
 {
     int width = get_view_width();
-    assert(width > 0);
 
-    _ruler->setGeometry(_viewcenter->x(), 0,  width, _viewcenter->y());
-    _header->setGeometry(0, _viewcenter->y(), _viewcenter->x(), _viewcenter->height());
-    _devmode->setGeometry(0, 0, _viewcenter->x(), _viewcenter->y());
+    if (width > 0)
+    {
+        _ruler->setGeometry(_viewcenter->x(), 0,  width, _viewcenter->y());
+        _header->setGeometry(0, _viewcenter->y(), _viewcenter->x(), _viewcenter->height());
+        _devmode->setGeometry(0, 0, _viewcenter->x(), _viewcenter->y());
+    } 
 }
 
 void View::header_updated()
@@ -1092,7 +1108,7 @@ void View::set_cursor_middle(int index)
     assert(index < size);
 
     int width = get_view_width();
-    assert(width > 0);
+   // if (width > 0);
 
     auto i = lst.begin();
 
@@ -1198,6 +1214,10 @@ int View::get_view_width()
         view_width = _viewcenter->width();
     }
 
+    if (view_width == 0){
+        view_width = 1;
+    }
+
     return view_width;
 }
 
@@ -1252,20 +1272,36 @@ void View::scroll_to_logic_last_data_time()
 // -- calibration dialog
 void View::show_calibration()
 {
+    if (_cali != NULL){
+        _cali->deleteLater();
+        _cali = NULL;
+    }
+
+    _cali = new pv::dialogs::Calibration(this);
+    connect(_cali, SIGNAL(sig_closed()), this, SLOT(on_calibration_closed()));
     _cali->update_device_info();
     _cali->show();
 }
 
+void View::on_calibration_closed()
+{
+    if (_cali != NULL){
+        _cali->deleteLater();
+        _cali = NULL;
+    }
+}
+
 void View::hide_calibration()
 {
-    _cali->hide();
+    on_calibration_closed();
 }
 
 void View::vDial_updated()
 {
-    if (_cali->isVisible()) {
+    if (_cali != NULL) {
         _cali->update_device_info();
     }
+
     auto math_trace = _session->get_math_trace();
     if (math_trace && math_trace->enabled()) {
         math_trace->update_vDial();
@@ -1292,7 +1328,9 @@ void View::show_region(uint64_t start, uint64_t end, bool keep)
     assert(start <= end);
 
     int width = get_view_width();
-    assert(width > 0);
+    if (width == 0){
+        return;
+    }
 
     if (keep) {
         set_all_update(true);
@@ -1375,12 +1413,30 @@ bool View::get_dso_trig_moved()
 
 double View::index2pixel(uint64_t index, bool has_hoff)
 {
+    const uint64_t rateValue = session().cur_snap_samplerate();
+    const double scaleValue = scale();
+    const int64_t offsetValue = offset();    
+    const double hoffValue = trig_hoff();
+
+    double pixels = 0;
+
+    const double samples_per_pixel = rateValue * scaleValue;
+
+    if (has_hoff){
+        pixels = index / samples_per_pixel - offsetValue + hoffValue / samples_per_pixel;
+    }
+    else{
+        pixels = index / samples_per_pixel - offsetValue;
+    }
+
+    /*
     const double samples_per_pixel = session().cur_snap_samplerate() * scale();
     double pixels;
     if (has_hoff)
         pixels = index/samples_per_pixel - offset() + trig_hoff()/samples_per_pixel;
     else
         pixels = index/samples_per_pixel - offset();
+        */
 
     return pixels;
 }
@@ -1391,11 +1447,12 @@ uint64_t View::pixel2index(double pixel)
     const double scaleValue = scale();
     const int64_t offsetValue = offset();    
     const double hoffValue = trig_hoff();
-   
+ 
     const double samples_per_pixel = rateValue * scaleValue;
     const double index = (pixel + offsetValue) * samples_per_pixel - hoffValue;
 
     const uint64_t sampleIndex = (uint64_t)std::round(index);
+
     return sampleIndex;
 
     //const double samples_per_pixel = session().cur_snap_samplerate() * scale();

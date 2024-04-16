@@ -61,6 +61,8 @@ using namespace std;
 
 namespace pv {
 namespace dock {
+
+//-----------ProtocolDock
    
 ProtocolDock::ProtocolDock(QWidget *parent, view::View &view, SigSession *session) :
     QScrollArea(parent),
@@ -133,6 +135,7 @@ ProtocolDock::ProtocolDock(QWidget *parent, view::View &view, SigSession *sessio
     _top_layout = new QVBoxLayout();
     _top_layout->addLayout(pro_search_lay);
     _top_layout->addStretch(1);
+    _top_layout->setSpacing(5);
     top_panel->setLayout(_top_layout); 
  
     //-----------------------------bottom panel
@@ -154,20 +157,15 @@ ProtocolDock::ProtocolDock(QWidget *parent, view::View &view, SigSession *sessio
     _pre_button = new QPushButton(bot_panel);
     _ann_search_button = new QPushButton(bot_panel); //search icon
     _nxt_button = new QPushButton(bot_panel);
-    _ann_search_edit = new QLineEdit(bot_panel);
+    _ann_search_edit = new PopupLineEdit(bot_panel);
     
     _ann_search_button->setFixedWidth(_ann_search_button->height());
     _ann_search_button->setDisabled(true);
-    QHBoxLayout *ann_edit_layout = new QHBoxLayout();
-    ann_edit_layout->addWidget(_ann_search_button);
-    ann_edit_layout->addStretch(1);
-    ann_edit_layout->setContentsMargins(0, 0, 0, 0);
-    _ann_search_edit->setLayout(ann_edit_layout);
-    _ann_search_edit->setTextMargins(_ann_search_button->width() + 1, 0, 0, 0);
-
+   
     QHBoxLayout *ann_search_layout = new QHBoxLayout();
     ann_search_layout->setSpacing(2);
     ann_search_layout->addWidget(_pre_button);
+    ann_search_layout->addWidget(_ann_search_button);
     ann_search_layout->addWidget(_ann_search_edit, 1);
     ann_search_layout->addWidget(_nxt_button);
 
@@ -218,9 +216,10 @@ ProtocolDock::ProtocolDock(QWidget *parent, view::View &view, SigSession *sessio
     connect(_table_view->horizontalHeader(), SIGNAL(sectionResized(int,int,int)), 
                     this, SLOT(column_resize(int, int, int)));
 
+    connect(_pro_search_button, SIGNAL(clicked()), this, SLOT(show_protocol_select()));
+
     connect(_ann_search_edit, SIGNAL(editingFinished()), this, SLOT(search_changed()));
 
-    connect(_pro_search_button, SIGNAL(clicked()), this, SLOT(show_protocol_select()));
 
     ADD_UI(this);
 }
@@ -410,6 +409,8 @@ bool ProtocolDock::add_protocol_by_id(QString id, bool silent, std::list<pv::dat
     protocol_updated();
     connect(decode_sigs.back(), SIGNAL(decoded_progress(int)), this, SLOT(decoded_progress(int)));
 
+    adjustPannelSize();
+
     return true;
 }
  
@@ -439,6 +440,8 @@ void ProtocolDock::del_all_protocol()
         _protocol_lay_items.clear();
         this->update();
         protocol_updated();
+
+        adjustPannelSize();
     }
 }
 
@@ -875,13 +878,15 @@ void ProtocolDock::OnProtocolDelete(void *handle){
         {
             auto lay = (*it); 
             void *key_handel = lay->get_protocol_key_handel();
-        _protocol_lay_items.erase(it);
+            _protocol_lay_items.erase(it);
             DESTROY_QT_LATER(lay);
             _session->remove_decoder_by_key_handel(key_handel);     
             protocol_updated();
             break;
         } 
-    }  
+    }
+
+    adjustPannelSize();
 }
 
 void ProtocolDock::OnProtocolFormatChanged(QString format, void *handle){
@@ -1082,7 +1087,27 @@ void ProtocolDock::UpdateFont()
     QString style = "#DecodedDataView QHeaderView{font-size: %1pt}";
     style = style.arg(AppConfig::Instance().appOptions.fontSize);
     _table_view->setStyleSheet(style);
- 
+
+    adjustPannelSize(); 
+ }
+
+ void ProtocolDock::adjustPannelSize()
+ {
+    QString str = "DECODER";
+    QFont font = this->font();
+    font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
+    QFontMetrics fm(font);
+    QRect rc = fm.boundingRect(str); 
+
+    int lineHeight = rc.height() + 15;
+    _pro_keyword_edit->setFixedHeight(rc.height() + 5);
+    int pannelHeight = lineHeight * _protocol_lay_items.size() + _pro_keyword_edit->height();
+
+    if (pannelHeight < 100){
+        pannelHeight = 100;
+    }
+
+    _top_panel->setMinimumHeight(pannelHeight);
  }
 
 } // namespace dock

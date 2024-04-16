@@ -65,6 +65,7 @@ public:
     void go_vDialNext();
     uint64_t get_vDialValue();
     uint16_t get_vDialSel();
+    uint64_t get_vDialfactor();
 
     bool enabled();
     void set_enable(bool enable);
@@ -80,7 +81,7 @@ public:
       *
       */
     bool measure(const QPointF &p);
-    QPointF get_point(uint64_t index, float &value);
+    QPointF get_point(uint64_t index, float &value, bool &out_Error);
 
 
     /**

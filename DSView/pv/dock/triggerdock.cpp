@@ -80,9 +80,10 @@ TriggerDock::TriggerDock(QWidget *parent, SigSession *session) :
     _adv_radioButton = new QRadioButton(_widget);
 
     _position_label = new QLabel(_widget);
-    _position_spinBox = new QSpinBox(_widget);
+    _position_spinBox = new PopupLineEdit(_widget);
     _position_spinBox->setRange(MinTrigPosition, DS_MAX_TRIG_PERCENT);
-    _position_spinBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
+    _position_spinBox->setValue(1);
+   // _position_spinBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
     _position_slider = new QSlider(Qt::Horizontal, _widget);
     _position_slider->setRange(MinTrigPosition, DS_MAX_TRIG_PERCENT);
     connect(_position_slider, SIGNAL(valueChanged(int)), _position_spinBox, SLOT(setValue(int)));
@@ -239,7 +240,7 @@ void TriggerDock::widget_enable(int index)
 
 void TriggerDock::value_changed()
 {
-    QLineEdit* sc=dynamic_cast<QLineEdit*>(sender());
+    PopupLineEdit* sc=dynamic_cast<PopupLineEdit*>(sender());
     if(sc != NULL) {
         for (int i = 0; i < TriggerProbes*2-1; i++) {
             if ((i >= sc->text().size()) || (i % 2 == 0 && sc->text().at(i) == ' ')) {
@@ -410,9 +411,6 @@ bool TriggerDock::commit_trigger()
 
 void TriggerDock::update_view()
 {
-    // TRIGGERPOS
-    //uint16_t pos = ds_trigger_get_pos();
-    //_position_slider->setValue(pos);
 }
 
 QJsonObject TriggerDock::get_session()
@@ -549,6 +547,7 @@ void TriggerDock::setup_adv_tab()
         _adv_tabWidget->widget(i-1)->deleteLater();
         _adv_tabWidget->removeTab(i-1);
     }
+
     _logic_comboBox_list.clear();
     _value0_lineEdit_list.clear();
     _count_spinBox_list.clear();
@@ -565,9 +564,12 @@ void TriggerDock::setup_adv_tab()
     _value0_ext32_lineEdit_list.clear();
     _value1_ext32_lineEdit_list.clear();
 
-    QFont font("Monaco");
-    font.setStyleHint(QFont::Monospace);
-    font.setFixedPitch(true);
+   // QFont font("Monaco");
+   // font.setStyleHint(QFont::Monospace);
+   // font.setFixedPitch(true);
+
+    QFont font = this->font();
+    font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
 
     _stage_tabWidget = new QTabWidget(_widget);
     _stage_tabWidget->setTabPosition(QTabWidget::East);
@@ -584,16 +586,17 @@ void TriggerDock::setup_adv_tab()
         _logic_comboBox->setCurrentIndex(1);
         _logic_comboBox_list.push_back(_logic_comboBox);
 
-        QLineEdit *_value0_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
+        PopupLineEdit *_value0_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
         _value0_lineEdit->setFont(font);
         _value0_lineEdit->setValidator(value_validator);
         _value0_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
         _value0_lineEdit->setInputMask(mask);
         _value0_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
         _value0_lineEdit_list.push_back(_value0_lineEdit);
-        QSpinBox *_count_spinBox = new QSpinBox(_stage_tabWidget);
+        PopupLineEdit *_count_spinBox = new PopupLineEdit(_stage_tabWidget);
+        _count_spinBox->set_number_mode(true);
         _count_spinBox->setRange(1, INT32_MAX);
-        _count_spinBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
+        //_count_spinBox->setButtonSymbols(QAbstractSpinBox::NoButtons);
         _count_spinBox_list.push_back(_count_spinBox);
         DsComboBox *_inv0_comboBox = new DsComboBox(_stage_tabWidget);
         //tr
@@ -601,7 +604,7 @@ void TriggerDock::setup_adv_tab()
         _inv0_comboBox->addItem("!=");
         _inv0_comboBox_list.push_back(_inv0_comboBox);
 
-        QLineEdit *_value1_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
+        PopupLineEdit *_value1_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
         _value1_lineEdit->setFont(font);
         _value1_lineEdit->setValidator(value_validator);
         _value1_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -638,7 +641,7 @@ void TriggerDock::setup_adv_tab()
 
         row = 1;
         if (_cur_ch_num == 32) {
-            QLineEdit *_value0_ext32_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
+            PopupLineEdit *_value0_ext32_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
             _value0_ext32_lineEdit->setFont(font);
             _value0_ext32_lineEdit->setValidator(value_validator);
             _value0_ext32_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -646,7 +649,7 @@ void TriggerDock::setup_adv_tab()
             _value0_ext32_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
             _value0_ext32_lineEdit_list.push_back(_value0_ext32_lineEdit);
 
-            QLineEdit *_value1_ext32_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
+            PopupLineEdit *_value1_ext32_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _stage_tabWidget);
             _value1_ext32_lineEdit->setFont(font);
             _value1_ext32_lineEdit->setValidator(value_validator);
             _value1_ext32_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -724,7 +727,7 @@ void TriggerDock::setup_adv_tab()
     _serial_groupBox->setFlat(true);
 
     _serial_start_label = new QLabel(_serial_groupBox);
-    _serial_start_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+    _serial_start_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
     _serial_start_lineEdit->setFont(font);
     _serial_start_lineEdit->setValidator(value_validator);
     _serial_start_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -732,7 +735,7 @@ void TriggerDock::setup_adv_tab()
     _serial_start_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
     _serial_stop_label = new QLabel(_serial_groupBox);
-    _serial_stop_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+    _serial_stop_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
     _serial_stop_lineEdit->setFont(font);
     _serial_stop_lineEdit->setValidator(value_validator);
     _serial_stop_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -740,7 +743,7 @@ void TriggerDock::setup_adv_tab()
     _serial_stop_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
     _serial_edge_label = new QLabel(_serial_groupBox);
-    _serial_edge_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+    _serial_edge_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
     _serial_edge_lineEdit->setFont(font);
     _serial_edge_lineEdit->setValidator(value_validator);
     _serial_edge_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -755,7 +758,7 @@ void TriggerDock::setup_adv_tab()
     }
 
     _serial_value_label = new QLabel(_serial_groupBox);
-    _serial_value_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+    _serial_value_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
     _serial_value_lineEdit->setFont(font);
     _serial_value_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
     _serial_value_lineEdit->setInputMask(mask);
@@ -766,7 +769,7 @@ void TriggerDock::setup_adv_tab()
     _serial_value_lineEdit->setValidator(value_validator2);
 
     _serial_hex_label = new QLabel(_serial_groupBox);
-    _serial_hex_lineEdit = new QLineEdit("", _serial_groupBox);
+    _serial_hex_lineEdit = new PopupLineEdit("", _serial_groupBox);
     _serial_hex_lineEdit->setMaxLength(4);
     QRegularExpression value_rx_hex("[0-9a-fA-F]+");
     QValidator *value_validator_hex = new QRegularExpressionValidator(value_rx_hex, _stage_tabWidget);
@@ -802,21 +805,21 @@ void TriggerDock::setup_adv_tab()
 
     row = 1;
     if (_cur_ch_num == 32) {
-        _serial_start_ext32_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+        _serial_start_ext32_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
         _serial_start_ext32_lineEdit->setFont(font);
         _serial_start_ext32_lineEdit->setValidator(value_validator);
         _serial_start_ext32_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
         _serial_start_ext32_lineEdit->setInputMask(mask);
         _serial_start_ext32_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
-        _serial_stop_ext32_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+        _serial_stop_ext32_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
         _serial_stop_ext32_lineEdit->setFont(font);
         _serial_stop_ext32_lineEdit->setValidator(value_validator);
         _serial_stop_ext32_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
         _serial_stop_ext32_lineEdit->setInputMask(mask);
         _serial_stop_ext32_lineEdit->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
 
-        _serial_edge_ext32_lineEdit = new QLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
+        _serial_edge_ext32_lineEdit = new PopupLineEdit("X X X X X X X X X X X X X X X X", _serial_groupBox);
         _serial_edge_ext32_lineEdit->setFont(font);
         _serial_edge_ext32_lineEdit->setValidator(value_validator);
         _serial_edge_ext32_lineEdit->setMaxLength(TriggerProbes * 2 - 1);
@@ -924,7 +927,7 @@ void TriggerDock::setup_adv_tab()
     UpdateFont();
 }
 
-void TriggerDock::lineEdit_highlight(QLineEdit *dst) {
+void TriggerDock::lineEdit_highlight(PopupLineEdit *dst) {
     if (dst == NULL)
         return;
 
@@ -1083,21 +1086,22 @@ void TriggerDock::UpdateFont()
     _adv_tabWidget->setFont(font);
     _adv_tabWidget->widget(0)->setFont(font);
     _adv_tabWidget->widget(1)->setFont(font);
+    _adv_tabWidget->tabBar()->setFont(font);
 
     QFont font2 = this->font();
     font2.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
     QFontMetrics fm(font2);  
 
-    auto edits = this->findChildren<QLineEdit*>();
+    auto edits = this->findChildren<PopupLineEdit*>();
     int lineH = 30;
 
     for(auto o : edits)
     { 
-        if (o != _serial_hex_lineEdit)
-        {
+        if (o != _serial_hex_lineEdit && o->text() != "")
+        { 
             QRect rc = fm.boundingRect(o->text());
             QSize size(rc.width() + 20, rc.height() + 6); 
-            o->setFixedSize(size);
+            o->setMinimumSize(size);
             lineH = size.height();
         }       
     }
@@ -1111,7 +1115,7 @@ void TriggerDock::UpdateFont()
  
     int pageHeight = (lineH + 15) * lines;
     pageHeight += lineH * 10;
-    pageHeight += 350;
+    pageHeight += 250;
   
     _serial_groupBox->setFixedHeight(pageHeight);
 }

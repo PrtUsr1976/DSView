@@ -100,7 +100,6 @@ DeviceOptions::DeviceOptions(QWidget *parent) :
     _container_lay = NULL;
     _isBuilding = false;
     _cur_analog_tag_index = 0;
-    _have_no_channel = false;
 
     SigSession *session = AppControl::Instance()->GetSession();
     _device_agent = session->get_device();
@@ -136,6 +135,8 @@ DeviceOptions::DeviceOptions(QWidget *parent) :
     // mode group box
     QGroupBox *props_box = new QGroupBox(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_MODE), "Mode"), this);
     props_box->setFont(font);
+    props_box->setMinimumHeight(70);
+    props_box->setAlignment(Qt::AlignTop);
     QLayout *props_lay = get_property_form(props_box);
     props_lay->setContentsMargins(5, 20, 5, 5);
     props_box->setLayout(props_lay);
@@ -224,12 +225,9 @@ void DeviceOptions::accept()
             it++;
         }
 
-        _have_no_channel = false;
-
         QDialog::accept();        
     }
-    else {
-        _have_no_channel = true;
+    else { 
         QString strMsg(L_S(STR_PAGE_MSG, S_ID(IDS_MSG_ALL_CHANNEL_DISABLE), "All channel disabled! Please enable at least one channel."));
         MsgBox::Show(strMsg);        
     }
@@ -281,7 +279,8 @@ QLayout * DeviceOptions::get_property_form(QWidget * parent)
         i++;
 	}
 
-    _groupHeight1 = parent->sizeHint().height(); 
+    _groupHeight1 = parent->sizeHint().height() + 30; 
+ 
     parent->setFixedHeight(_groupHeight1); 
 
     return layout;
@@ -569,6 +568,11 @@ void DeviceOptions::analog_channel_check()
         }
     }
 
+    _lst_probe_enabled_status.clear();    
+    for (auto ck : _probes_checkBox_list){
+        _lst_probe_enabled_status.push_back(ck->isChecked());
+    }
+
     build_dynamic_panel();
     try_resize_scroll();
 }
@@ -670,6 +674,8 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
 
     QFont font = this->font();
     font.setPointSizeF(AppConfig::Instance().appOptions.fontSize);
+
+    int ch_dex = 0;
     
     for (const GSList *l = _device_agent->get_channels(); l; l = l->next) {
         sr_channel *const probe = (sr_channel*)l->data;
@@ -681,11 +687,19 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
         QGridLayout *probe_layout = new QGridLayout(probe_widget);
         probe_widget->setLayout(probe_layout); 
 
+        bool ch_enabled = probe->enabled;
+        if (ch_dex < _lst_probe_enabled_status.size()){
+            ch_enabled = _lst_probe_enabled_status[ch_dex];
+        }
+
+        ch_dex++;
+
         QCheckBox *probe_checkBox = new QCheckBox(this);
         QVariant vlayout = QVariant::fromValue((void *)probe_layout);
         probe_checkBox->setProperty("Layout", vlayout);
         probe_checkBox->setProperty("Enable", true);
-        probe_checkBox->setCheckState(probe->enabled ? Qt::Checked : Qt::Unchecked);
+        probe_checkBox->setChecked(ch_enabled);
+       // probe_checkBox->setCheckState(probe->enabled ? Qt::Checked : Qt::Unchecked);
         _probes_checkBox_list.push_back(probe_checkBox);
 
         QLabel *en_label = new QLabel(L_S(STR_PAGE_DLG, S_ID(IDS_DLG_ENABLE), "Enable: "), this);
@@ -741,7 +755,7 @@ void DeviceOptions::analog_probes(QGridLayout &layout)
     layout.addWidget(tabWidget, 0, 0, 1, 1);
 
     this->update_font();
-    _groupHeight2 = tabWidget->sizeHint().height() + 10;
+    _groupHeight2 = tabWidget->sizeHint().height() + 50;
     _dynamic_panel->setFixedHeight(_groupHeight2); 
 
     connect(tabWidget, SIGNAL(currentChanged(int)), this, SLOT(on_anlog_tab_changed(int)));
@@ -883,7 +897,7 @@ void DeviceOptions::try_resize_scroll()
 
     if (_device_agent->get_work_mode() == LOGIC
             && _device_agent->is_demo()){
-        _dynamic_panel->setFixedWidth(max_label_width + 150);
+        _dynamic_panel->setFixedWidth(max_label_width + 250);
     }
 #endif
 
@@ -927,7 +941,7 @@ void DeviceOptions::try_resize_scroll()
 
 void DeviceOptions::keyPressEvent(QKeyEvent *event) 
 {
-    if (event->key() == Qt::Key_Escape && _have_no_channel) {
+    if (event->key() == Qt::Key_Escape) {
         event->ignore();
         return;
     }
