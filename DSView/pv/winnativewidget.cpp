@@ -51,6 +51,11 @@
 
 namespace pv {
 
+namespace
+{
+    bool g_enable_ncclient = true;
+}
+
 //-----------------------------WinNativeWidget 
 WinNativeWidget::WinNativeWidget(const int x, const int y, const int width, 
         const int height, QColor backColor)
@@ -60,11 +65,12 @@ WinNativeWidget::WinNativeWidget(const int x, const int y, const int width,
     _hWnd = NULL;
     _event_callback = NULL;
     _is_lose_foreground = false;
-   
-    _titleBarWidget = NULL;
-    _is_native_border = IsWin11OrGreater();
     _hCurrentMonitor = NULL;
     _shadow = NULL; 
+    _titleBarWidget = NULL;
+
+    _is_native_border = IsWin11OrGreater();
+
     _border_color = QColor(0x80,0x80,0x80);
     int r = backColor.red();
     int g = backColor.green();
@@ -72,7 +78,6 @@ WinNativeWidget::WinNativeWidget(const int x, const int y, const int width,
 
     HINSTANCE hInstance = GetModuleHandle(nullptr);
     WNDCLASSEX wcx;
-
     memset(&wcx, 0, sizeof(WNDCLASSEXW));
 
     wcx.cbSize = sizeof(WNDCLASSEX);
@@ -360,6 +365,14 @@ LRESULT CALLBACK WinNativeWidget::WndProc(HWND hWnd, UINT message, WPARAM wParam
             }
             break;           
         }
+        case WM_MOUSEWHEEL:
+        {
+            // If system not send this message to the focus window, the native window will be received it.
+            if (self->_childWindow != NULL){
+                return SendMessage(self->_childWindow, message, wParam, lParam);
+            }
+            break;
+        }
     }
 
     return DefWindowProc(hWnd, message, wParam, lParam);
@@ -379,6 +392,10 @@ LRESULT WinNativeWidget::hitTest(HWND hWnd, WPARAM wParam, LPARAM lParam)
 
     long x = GET_X_LPARAM(lParam);
     long y = GET_Y_LPARAM(lParam);
+
+    if (!g_enable_ncclient){
+        return HTCLIENT;
+    }
 
     // Check if the size can to resize.
     if (!IsMaxsized())
@@ -717,9 +734,15 @@ void WinNativeWidget::hideBorder()
     }
 }
 
-bool WinNativeWidget::isWinXOrGreater(DWORD major_version, DWORD minor_version, DWORD build_number)
-{
-    bool is_win_x_or_greater = false;
+bool WinNativeWidget::getWinSysVersion(DWORD *major_version, DWORD *minor_version, DWORD *build_number)
+{  
+    assert(major_version);
+    assert(minor_version);
+    assert(build_number);
+
+    *major_version = 0;
+    *minor_version = 0;
+    *build_number = 0;
 
     typedef NTSTATUS(WINAPI *tRtlGetVersion)(LPOSVERSIONINFOEXW);
     tRtlGetVersion pRtlGetVersion = tRtlGetVersion(QLibrary::resolve("ntdll", "RtlGetVersion"));
@@ -730,20 +753,47 @@ bool WinNativeWidget::isWinXOrGreater(DWORD major_version, DWORD minor_version, 
         memset(&os_info, 0, sizeof(OSVERSIONINFOEXW));
         os_info.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEXW);
         NTSTATUS status = pRtlGetVersion(&os_info);
+
         if (status == 0)
-        {
-            is_win_x_or_greater = (os_info.dwMajorVersion >= major_version &&
-                                   os_info.dwMinorVersion >= minor_version &&
-                                   os_info.dwBuildNumber >= build_number);
+        {   
+            *major_version = os_info.dwMajorVersion;
+            *minor_version = os_info.dwMinorVersion;
+            *build_number = os_info.dwBuildNumber;
+            return true;            
         }
     }
 
-    return is_win_x_or_greater;
+    return false;
 }
 
 bool WinNativeWidget::IsWin11OrGreater()
 {
-    return isWinXOrGreater(10, 0, 22000);
+    DWORD major_version = 0;
+    DWORD minor_version = 0;
+    DWORD build_number = 0;
+
+    if (getWinSysVersion(&major_version, &minor_version, &build_number)){
+        if (major_version >= 10 && build_number >= 22000){
+            return true;
+        }
+    }
+
+    return false;
+}
+
+bool WinNativeWidget::IsWin7()
+{
+    DWORD major_version = 0;
+    DWORD minor_version = 0;
+    DWORD build_number = 0;
+
+    if (getWinSysVersion(&major_version, &minor_version, &build_number)){
+        if (major_version == 6 && minor_version == 1){
+            return true;
+        }
+    }
+
+    return false;
 }
 
 int WinNativeWidget::GetDevicePixelRatio()
@@ -795,6 +845,11 @@ void WinNativeWidget::setShadowStatus(int windowStatus)
             break;
         }     
     }
+}
+
+void WinNativeWidget::EnalbeNoClientArea(bool bEnabled)
+{
+    g_enable_ncclient = bEnabled;
 }
 
 }
